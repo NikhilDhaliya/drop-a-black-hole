@@ -1,0 +1,9 @@
+node_modules
+dist
+shots
+.cache
+.wrangler
+.vite.log
+
+# working notes, kept out of the repository
+HANDOFF.md

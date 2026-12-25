@@ -1,0 +1,56 @@
+name: Check
+
+# Runs on every pull request and on every push to main: the type checks, the build and the unit tests.
+#
+# Not run here, and so not proved by a green tick:
+#   - tests/check-app.mjs, which drives the real page. It needs Chrome with a graphics card,
+#     and the machines here have none. Run it yourself when you change what a visitor sees.
+#   - tests/check-world.mjs, the second integrator. It takes about five minutes and matters
+#     only when src/physics/world.ts changes.
+# A few unit tests also measure how long a piece of work takes. On a slow machine one of
+# them can fail without a fault in the code: run the job again before you look for one.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm check
+
+      - name: Type check of the MCP server
+        run: pnpm check:mcp
+
+      - name: Build
+        run: pnpm build
+
+      - name: Unit tests
+        run: pnpm test

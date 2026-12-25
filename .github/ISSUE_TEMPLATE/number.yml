@@ -1,0 +1,45 @@
+name: A number is wrong
+description: Something on the page, or in docs/credits-*.md, does not agree with what is measured or published.
+title: "Number: "
+labels: ["number"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This is the most useful kind of report. Every number here should have a source, so please bring one.
+  - type: input
+    id: where
+    attributes:
+      label: Where is it?
+      description: The experiment, place or big event, and the words next to the number. A link from "Copy link" helps.
+      placeholder: The big event "A storm from the Sun", the fact "Seen from Tokyo"
+    validations:
+      required: true
+  - type: input
+    id: says
+    attributes:
+      label: What the page says
+      description: The number with its unit, as it stands there.
+    validations:
+      required: true
+  - type: input
+    id: should
+    attributes:
+      label: What it should say
+      description: The number you think is right, with its unit.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Your source
+      description: A paper, a data table or a textbook, with a link or a page number. If it is your own calculation, show the steps.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: For example, whether the number in docs/credits-*.md is wrong too, or only the one on the page.
+    validations:
+      required: false

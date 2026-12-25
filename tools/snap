@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Pictures and frame times of a page: see tools/snap.mjs. Only one Chrome at a time: the lock makes a second call wait.
+cd "$(dirname "$0")/.." && mkdir -p .cache shots && exec flock .cache/chrome.lock node tools/snap.mjs "$@"

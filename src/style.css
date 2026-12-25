@@ -1,0 +1,23 @@
+@import './fonts.css';
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; color: #fff; font-family: 'DINish', sans-serif; font-variant-numeric: tabular-nums; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; opacity: 0; transition: opacity 1.4s ease; }
+#view.on { opacity: 1; }
+#view:active { cursor: grabbing; }
+#labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#labels span { position: absolute; left: 0; top: 0; font-size: 13px; line-height: 1; color: rgb(255 255 255 / 0.72); white-space: nowrap; will-change: transform; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+#labels span.me { color: #fff; font-weight: 500; }
+/* a black hole too far away to be seen: an empty circle marks the place */
+#labels span.says { background: rgb(8 9 11 / 0.8); box-shadow: 0 0 0 7px rgb(8 9 11 / 0.8); border-radius: 1px; text-shadow: none; } /* a hint has to be readable over the brightest disc */
+#labels span.ring { color: #fff; font-weight: 500; }
+#labels span.ring::before { content: ''; position: absolute; left: -22px; top: -1px; width: 13px; height: 13px; border: 1.5px solid #fff; border-radius: 50%; }
+#labels span.ring::after { content: ''; position: absolute; left: -22px; top: -1px; width: 13px; height: 13px; border: 1.5px solid #fff; border-radius: 50%; animation: here 1.8s ease-out 5 both; }
+@keyframes here { from { transform: scale(1); opacity: 0.9; } to { transform: scale(3.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #labels span.ring::after { display: none; } }
+/* far out: the places one can go to, where they really are, and the arms of the galaxy */
+#labels span.spot::before { content: ''; position: absolute; left: -14px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: rgb(255 255 255 / 0.9); }
+#labels span.spot, #labels span.arm { color: #fff; text-shadow: 0 0 3px #000, 0 0 8px #000, 0 0 14px rgb(0 0 0 / 0.8); }
+#labels span.arm { font-weight: 500; }
+.trouble { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 12px; padding: 28px max(28px, calc(50vw - 240px)); background: #000; color: #f6f6f7; box-sizing: border-box; }
+.trouble h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+.trouble p { margin: 0; max-width: 480px; font-size: 16px; line-height: 1.5; color: #b6b6b9; text-wrap: pretty; }
+.trouble button { margin-top: 8px; height: 44px; padding: 0 18px; border: 0; border-radius: 3px; background: #fff; color: #000; font: 600 15px/1 'DINish', sans-serif; cursor: pointer; }

@@ -1,0 +1,40 @@
+name: An idea
+description: A new experiment, place or big event, or a better way to show one that is there.
+title: "Idea: "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only published physics goes on the page, and it always says whether something is measured, predicted by accepted theory, or not known. CONTRIBUTING.md lists the ideas that are already there.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would a visitor see, and what could they change?
+    validations:
+      required: true
+  - type: dropdown
+    id: sure
+    attributes:
+      label: How sure is science of it?
+      options:
+        - Measured
+        - What accepted theory predicts, not seen yet
+        - Not known, and the page would say so
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: science
+    attributes:
+      label: Where the physics comes from
+      description: Papers, data or a textbook, if you know them. It is fine to leave this for later.
+    validations:
+      required: false
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, I would like to work on this myself

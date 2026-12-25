@@ -1,0 +1,34 @@
+name: Something is broken
+description: The page does something it should not, looks wrong, or is slow.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+      description: The steps, one by one. If you can, press "Copy link" on the page and paste the link here. It replays what you did.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      description: Reports from real phones are very welcome.
+      placeholder: A Pixel 8 with Chrome. Or a laptop with Firefox on Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: picture
+    attributes:
+      label: A picture, or what the console says
+      description: Drag a screenshot in here. If the page showed a message of its own, copy it too.
+    validations:
+      required: false
