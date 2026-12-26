@@ -43,7 +43,7 @@ export class Outside {
   private need(): GalaxyView { if (!this.galaxy) { this.galaxy = new GalaxyView(this.big); this.scene.add(this.galaxy.group); } return this.galaxy; }
 
   /** `cam`: where the camera is, AU from the place's own middle. Gives back which marks can be pressed. */
-  draw(cam: V3, dist: number, f: Frame, camera: THREE.PerspectiveCamera, width: number, height: number, used: { x: number; y: number }[]): { id: string; x: number; y: number; r: number }[] {
+  draw(cam: V3, dist: number, f: Frame, camera: THREE.PerspectiveCamera, width: number, height: number, used: { x: number; y: number }[], quiet = false): { id: string; x: number; y: number; r: number }[] {
     const ly = dist / LY, k = 1 / ly, part = this.part(dist);
     const eye = new THREE.Vector3(cam[0], cam[2], -cam[1]).divideScalar(LY).add(this.home); // light years from the centre
     if (part > 0 || this.galaxy) {
@@ -52,6 +52,7 @@ export class Outside {
       g.update(eye.clone().multiplyScalar(-k), k, part, f);
     }
     const hits: { id: string; x: number; y: number; r: number }[] = [], front = camera.getWorldDirection(new THREE.Vector3());
+    if (quiet) { this.hide(); return []; }
     for (const m of [...this.marks, ...this.arms]) {
       let el = this.names.get(m.id); const way = m.at.distanceTo(this.home);
       const seen = m.arm ? over(22_000, 60_000, ly) * (1 - over(190_000, 280_000, ly)) : over(way * 0.12, way * 0.35, ly) * (1 - over(way * 14, way * 24, ly));

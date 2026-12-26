@@ -9,7 +9,7 @@ import { span } from '../physics/facts';
 import { starColor } from '../physics/star';
 import { HoleView } from '../scene/hole';
 import { YEAR_S, type Frame } from '../types';
-import type { Show, ShowRun, ShowStage, ShowView } from './show';
+import { filmed, type Show, type ShowRun, type ShowStage, type ShowView } from './show';
 
 const { min, max, exp, PI, sqrt, cos, sin, floor } = Math;
 const clamp = (x: number, a = 0, b = 1): number => min(b, max(a, x));
@@ -57,15 +57,20 @@ class HawkingRun implements ShowRun {
   private levelOf(kg: number): number { const P = holeAt(kg).watts; return clamp((Math.log10(P) + 29) / 58) ** 1.6 * 0.75 + 0.25 * look(kg).level; }
   private kgAt(at: number): number { return massAt(leftAt(this.start, min(1, at / END))); }
 
-  update(at: number, _dt: number, f: Frame, v: ShowView): void {
+  /** The sparks fly on by the clock on the wall while the time line moves, however slowly a film moves it. */
+  private flow = 0; private was = 0;
+  update(at: number, dt: number, f: Frame, v: ShowView): void {
     const gone = at >= END, after = gone ? (at - END) / (1 - END) : 0, kg = this.kgAt(at), h = holeAt(kg), level = this.levelOf(kg), here = new THREE.Vector3().copy(this.group.position), far = here.length() / v.k;
     this.still.scale.setScalar(1 / v.k); this.still.position.copy(this.group.position).multiplyScalar(-1 / v.k); this.hole.group.visible = !gone; if (!gone) this.hole.update({ rs: 1, feeding: 0, seen: [], sky: v.sky, tilt: new THREE.Vector3(0, 1, 0) }, { pos: here, k: v.k, dist: far }, f);
     const u = this.rays.material.uniforms; let sum = 0; for (let i = 0; i < 8; i++) { sum += h.kinds.find((k) => k.kind === KINDS[i])?.share ?? 0; (u.uUpTo.value as Float32Array)[i] = i === 7 ? 1.01 : sum; }
-    u.uTime.value = at * this.seconds * (0.16 + 0.1 * level); u.uMany.value = 0.01 + 0.99 * level ** 3.4; u.uAfter.value = gone ? max(1e-4, after) : 0; u.uReach.value = gone ? 60 : 13; u.uGain.value = gone ? 1.6 : 0.5 + 0.9 * level;
+    if (at !== this.was) this.flow += min(dt, 0.1) * (0.16 + 0.1 * level); this.was = at; u.uTime.value = this.flow; u.uMany.value = 0.01 + 0.99 * level ** 3.4; u.uAfter.value = gone ? max(1e-4, after) : 0; u.uReach.value = gone ? 60 : 13; u.uGain.value = gone ? 1.6 : (0.5 + 0.9 * level) * this.warm(at);
     // Cold is drawn red, hot blue: a translation, because its own light is far outside of what eyes see.
-    const T = 1300 * (26000 / 1300) ** (clamp(level) ** 1.7), c = starColor(T), g = this.glow.material.uniforms, size = min(v.renderer.domElement.clientWidth, v.renderer.domElement.clientHeight) * f.dpr, edge = 2.6 / sqrt(max(1, far * far - 6.76)) / f.pixel * f.dpr; const s = gone ? 5 * exp(-after * 5) : 0.03 + 0.62 * level ** 3 + 1.6 * smooth(0.98, 1, at / END);
-    (g.uCol.value as THREE.Color).setRGB(c[0], c[1], c[2]).multiplyScalar(s); g.uHole.value = gone ? 0 : edge; g.uSize.value = min(gone ? size * (0.5 + 1.2 * after) : max(size * 0.5, edge * 9), 2047); g.uShell.value = gone ? 0.75 * after : 0; this.glow.visible = !gone || after < 0.98; this.rays.visible = !gone || after < 0.98;
+    const T = 1300 * (26000 / 1300) ** (clamp(level) ** 1.7), c = starColor(T), g = this.glow.material.uniforms, size = min(v.renderer.domElement.clientWidth, v.renderer.domElement.clientHeight) * f.dpr, edge = 2.6 / sqrt(max(1, far * far - 6.76)) / f.pixel; const lit = this.warm(at), s = gone ? 5 * exp(-after * 5) : 0.03 + 0.62 * level ** 3 + 1.6 * smooth(0.98, 1, at / END);
+    (g.uCol.value as THREE.Color).setRGB(c[0], c[1], c[2]).multiplyScalar(s * lit); g.uHole.value = gone ? 0 : edge; g.uSize.value = min(gone ? size * (0.5 + 1.2 * after) + max(0, edge * 9 - size * 0.5) * exp(-after * 18) : max(size * 0.5, edge * 9), 2047); /* the last glow runs on into the flash */ g.uShell.value = gone ? 0.75 * after : 0; this.glow.visible = !gone || after < 0.98; this.rays.visible = !gone || after < 0.98;
   }
+
+  /** The film speaks of the great cold holes first: its hole gives off nothing until the words come to the small ones. */
+  private warm(at: number): number { return at < 0.12 && filmed() ? 0.04 + 0.96 * smooth(0.07, 0.115, at) : 1; }
 
   shape(at: number): { h: number; color: string } {
     if (at > END) { const k = exp(-(at - END) * 90); return { h: 0.03 + 0.97 * k, color: `rgb(${[200, 215, 255].map((x) => Math.round(x * (0.4 + 0.6 * k))).join(' ')})` }; }
@@ -83,12 +88,12 @@ class HawkingRun implements ShowRun {
     else if (s > 60) now = 'It runs away now: hotter, brighter, smaller, faster.';
     else now = 'The last moments. What is left of its mass flies off as fast particles and gamma rays.';
     const facts = gone ? [{ label: 'Time left', value: 'none' }, { label: 'Gave off in its last second', value: `${(Math.round(massAt(1) / 1e4) * 10).toLocaleString('en-US')} tons of mass, as energy`, note: 'That is what telescopes look for. They have found no such flash so far.' }, { label: 'What is left', value: 'not known', note: 'That needs a theory of gravity for the very small. There is none yet.' }] : factsAt(kg).slice(0, 8); if (!gone) facts.push({ label: 'How it is drawn', value: 'not to scale', note: 'The hole is kept the same size on the screen while it shrinks. The sparks stand for waves that are longer than the hole is wide. Red is cold and blue is hot, but no eye could see it.' });
-    const say = { clock: gone ? 'Gone' : `${left(s)} left`, now, sure: gone ? ('unknown' as const) : ('predicted' as const), facts }; this.kept = { at: k, say }; return say;
+    const say = { clock: gone ? 'Gone' : k < 0.07 && filmed() ? '' : `${left(s)} left`, now, sure: gone ? ('unknown' as const) : ('predicted' as const), facts }; this.kept = { at: k, say }; return say;
   }
   events(at: number): { when: string; text: string }[] { return this.said.filter((e) => e.at <= at + 1e-6).slice(-5).map((e) => ({ when: e.at === 0 ? 'start' : e.left <= 0 ? 'the end' : `${left(e.left)} left`, text: e.text })); }
   hurry(at: number): number { return 1 + 0.9 * smooth(0.04, 0.1, at) * (1 - smooth(0.62, 0.7, at)); }
   camera(at: number): ReturnType<ShowRun['camera']> { return { dist: 17 + 5 * smooth(0.7, 1, at), min: 4, max: 160, pitch: 0.2, yaw: 0.9 + 0.7 * at }; }
-  sky(at: number): number { return 0.85 - 0.45 * smooth(0.6, END, at) * (1 - smooth(END + 0.02, 1, at)); }
+  sky(at: number): number { return 0.85 - 0.45 * smooth(0.6, END, at) * (1 - smooth(END + 0.02, 1, at)) + 0.65 * smooth(END + 0.025, 1, at); }
   dispose(): void { this.hole.dispose(); this.rays.geometry.dispose(); this.rays.material.dispose(); this.glow.geometry.dispose(); this.glow.material.dispose(); this.group.removeFromParent(); }
 }
 

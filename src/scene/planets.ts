@@ -184,5 +184,7 @@ export class PlanetView {
   }
 
   order(n: number): void { this.group.traverse((o) => { o.renderOrder = n; }); }
+  /** How the globe is turned now. */
+  facing(): THREE.Quaternion { this.group.updateWorldMatrix(true, true); return this.ball.getWorldQuaternion(new THREE.Quaternion()); }
   dispose(): void { for (const m of this.mats) m.dispose(); }
 }

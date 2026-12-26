@@ -114,6 +114,7 @@ export interface Blast {
   speed: number; // km/s
   ejected: number; // Suns
   from: number; // AU, radius of the star that blew up
+  skin?: boolean; // its light has not come out everywhere: the star as it was is still drawn
 }
 
 // ---------------------------------------------------------------- screen (ui/*)
@@ -235,6 +236,10 @@ export interface UiActions {
   go(place: string): void;
   openShow(id: string, params?: Record<string, number | string>): void;
   closeShow(): void;
+  /** Play the film of an event. */
+  film(id: string): void;
+  /** A star of this birth mass, just before its end. */
+  starEnd(suns: number): void;
   setShow(params: Record<string, number | string>): void;
   seekShow(at: number): void;
   hearShow(): void;

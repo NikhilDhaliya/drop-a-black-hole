@@ -135,7 +135,7 @@ const cap = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 const world = (p: Plan): string => (p.star.id === 'sun' ? p.from.name : p.from.many ? 'asteroids like ours' : `a world like ${p.from.its}`);
 const are = (p: Plan): string => (p.from.many ? 'are' : 'is');
 
-export function clockAt(p: Plan, m: Moment): string { return m.at >= DONE ? `${p.enough ? 'Finished' : 'The material is used up'} after ${time(p.end)}` : m.t < 0.5 * YEAR ? 'The first sheet' : `${time(m.t)} after the first sheet`; }
+export function clockAt(p: Plan, m: Moment): string { return m.at >= DONE ? `${p.enough ? 'Finished' : 'The material is used up'} after ${time(p.end)}${m.at >= HEAT ? ', seen by its heat' : ''}` : m.t < 0.5 * YEAR ? 'The first sheet' : `${time(m.t)} after the first sheet`; }
 export function nowAt(p: Plan, m: Moment): string {
   const { at, f } = m, B = world(p), S = p.star.name, away = p.from.id === 'earth' && p.star.id === 'sun' ? 'Nobody could live on Earth any more. ' : '';
   if (at < 0.1) return `Machines turn rock from ${B} into thin sheets that catch the light of ${S}. The power goes into making more sheets.`;

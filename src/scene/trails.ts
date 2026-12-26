@@ -68,19 +68,19 @@ export class DebrisView {
     const g = new THREE.BufferGeometry();
     for (const [n, a, s] of [['position', this.pos, 3], ['aHeat', this.heat, 1], ['aCol', this.col, 3]] as const) g.setAttribute(n, new THREE.BufferAttribute(a, s).setUsage(THREE.DynamicDrawUsage));
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uDpr: { value: 1 }, uNear: { value: 1 }, uHide: hideUniform },
+      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uDpr: { value: 1 }, uNear: { value: 1 }, uShow: { value: 1 }, uHide: hideUniform },
       vertexShader: /* glsl */ `attribute float aHeat; attribute vec3 aCol; uniform float uDpr, uNear; varying float vH; varying vec3 vC, vP;
         void main(){ vec4 m = viewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * m; gl_Position.z = min(gl_Position.z, gl_Position.w * .9999); float n = uNear / max(-m.z, 1e-6);
           gl_PointSize = clamp(2.2 * n, 1.3, 7.) * uDpr; vH = aHeat; vC = aCol; vP = position; }`,
-      fragmentShader: /* glsl */ `${HIDE} varying float vH; varying vec3 vC, vP;
-        void main(){ float r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 3.6) * seen(vP); if (a < .01) discard; float h = clamp(vH, 0., 1.);
+      fragmentShader: /* glsl */ `${HIDE} uniform float uShow; varying float vH; varying vec3 vC, vP;
+        void main(){ float r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 3.6) * seen(vP) * uShow; if (a < .01) discard; float h = clamp(vH, 0., 1.);
           vec3 hot = mix(vec3(1.6, .28, .05), vec3(2.6, 1.7, .95), h); gl_FragColor = vec4(mix(vC * .42, hot, smoothstep(.02, .5, h)) * a * .8, 1.); }`,
     }));
     this.points.frustumCulled = false;
   }
 
-  update(d: Debris, put: (x: number, y: number, z: number, out: Float32Array, at: number) => void, f: Frame): void {
-    const n = Math.min(d.n, this.max);
+  update(d: Debris, put: (x: number, y: number, z: number, out: Float32Array, at: number) => void, f: Frame, show = 1): void {
+    const n = show > 0.01 ? Math.min(d.n, this.max) : 0; this.points.material.uniforms.uShow.value = show;
     this.points.visible = n > 0;
     if (!n) return;
     for (let i = 0; i < n; i++) put(d.pos[i * 3], d.pos[i * 3 + 1], d.pos[i * 3 + 2], this.pos, i * 3);

@@ -1,12 +1,18 @@
 import './style.css';
 import type { Vector3 } from 'three';
-import { AU_KM, GM, SUN_R, type Blast, type Body, type Death, type LogLine, type StarState, type StarTrack, type UiModel, type V3, type WorldEvent } from './types';
+import { AU_KM, GM, SUN_R, YEAR_S, type Blast, type Body, type Death, type LogLine, type StarState, type StarTrack, type UiModel, type V3, type WorldEvent } from './types';
+import { Director } from './director';
+import { Shots } from './shots';
 import { makeTrack, plainPhase } from './physics/star';
 import { World, kindle, lifeOrbits, mainStar, rocheDistance, solarSystem } from './physics/world';
 import { EXPERIMENTS, REAL_STARS, holeMass, setStarMass, type Params } from './physics/experiments';
 import { factsFor, far, fromTo, orbitOf, plain, span, tell } from './physics/facts';
 import { Stage, isSun, stateOf } from './stage';
 import { makeUi } from './ui/ui';
+import { makeCinema } from './ui/cinema';
+import { Movie, dark, guideAt, moment, type Film } from './films/film';
+import { Tear, type Torn } from './physics/torn';
+import { FILMS } from './films/index';
 import { fmtAge } from './ui/ribbon';
 import type { Place } from './physics/place';
 import { GALAXY, PLACES as ALL_PLACES } from './physics/places';
@@ -19,6 +25,7 @@ import { Twin } from './physics/twin';
 import { canDraw, cannot, watch } from './trouble';
 import { TOUR } from './tour';
 import { zoneOf, type Zone } from './physics/life';
+import { Smears } from './physics/smear';
 import { fit, upright } from './screen';
 import { casesOf, fromAddress, toAddress, type Known, type View } from './address';
 import { Host } from './shows/host';
@@ -55,7 +62,7 @@ const sim = {
   age: SUN_AGE,
   drawnAge: SUN_AGE,
   since: 0, // years since the experiment began
-  phase: 0, // how far the planets have turned, in life mode
+  phase: 0, // years the planets have gone round, in life mode
   rate: CALM,
   rateNow: CALM,
   playing: true,
@@ -101,13 +108,19 @@ sim.widest = widestOf(sim.track);
 
 const ui = makeUi(document.getElementById('ui')!, {
   setAge, setMass, select, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p) => forecast(sim.world, p), watchEnd,
-  puzzle: { open: () => void today.open(), leave: () => { const set = today.model()?.state === 'set'; today.leave(); if (set) reset(); }, set: (id, v) => today.set(id, v), go: () => today.go(), back: () => today.back(), help: () => today.help(), share: () => today.share() }, place, letGo, go, standOn, address, openShow, closeShow, setShow: (p) => void host.set(p), seekShow: (at) => host.seek(at), hearShow: () => host.hear(), tour, zone, goal,
+  puzzle: { open: () => void today.open(), leave: () => { const set = today.model()?.state === 'set'; today.leave(); if (set) reset(); }, set: (id, v) => today.set(id, v), go: () => today.go(), back: () => today.back(), help: () => today.help(), share: () => today.share() }, place, letGo, go, standOn, address, openShow, closeShow, film: (id) => void playFilm(id), starEnd, setShow: (p) => void host.set(p), seekShow: (at) => host.seek(at), hearShow: () => host.hear(), tour, zone, goal,
   setPlaying: (on) => { sim.playing = on; }, rewind: (at) => { if (!sim.disturbed) return; if (!tape.past) ownRate = sim.rate; tape.seek(at, sim.world); },
   setRate: (r) => { sim.show = false; sim.rate = sim.disturbed ? Math.min(r, LIVE_MAX) : r; },
 });
 if (!canDraw()) { cannot(); throw new Error('No WebGL 2 here'); }
 const stage = new Stage(document.getElementById('view') as HTMLCanvasElement, document.getElementById('labels')!, big, (e) => ui.wantsPointer(e));
 const host = new Host(stage, big);
+/** The camera of an experiment, until the visitor takes it. */
+const director = new Director(), shots = new Shots(); let directed = false, filmed = 0, filmRate = 0; // filmRate: the experiment's own speed of time
+/** A film of the event: it drives time and the camera (src/films). */
+const movie: Movie = new Movie(() => filmOver());
+const cinema = makeCinema(document.getElementById('ui')!, movie, { pause: () => { sim.playing = !sim.playing; }, skip: () => endFilm() });
+stage.onTake = () => { directed = false; director.stop(); };
 stage.onZoom = () => { sim.zoomed = true; sim.follow = ''; sim.wideAt = 0; sim.story = null; };
 stage.onPick = (id) => { if (id.startsWith('place:')) return go(id.slice(6)); select(id); ui.picked(); };
 stage.canGrab = (id) => { const b = sim.world.body(id); return !!b && !!about(b); };
@@ -132,6 +145,7 @@ function dress(b: Body, s: StarState): void {
   b.m = s.mass; b.r = s.R * SUN_R; b.T = s.T; b.L = s.L;
   b.kind = s.phase === 'hole' ? 'hole' : s.phase === 'neutron' ? 'neutron' : s.phase === 'whitedwarf' ? 'whitedwarf' : 'star';
 }
+const smears = new Smears(); // the planets that go round too fast to see
 const phaseAt = (age: number): Body[] => { const b = life.bodiesAt(age, sim.phase); const s = b.find((q) => q.id === 'sun'); if (s) dress(s, sim.track.at(age)); return b; };
 const newWorld = (bodies: Body[]): World => new World(bodies, big ? 6000 : 2500);
 
@@ -156,14 +170,14 @@ function watchEnd(): void {
 }
 function fresh(): void {
   sim.touched.clear(); sim.taken.clear(); sim.byHand = false; sim.did = null; sim.disturbed = false; sim.title = ''; sim.gravity = 1; sim.log = []; sim.since = 0; sim.freeze = null; sim.seenEvents = 0; sim.ghost = null; sim.pin = null; sim.old = null; sim.story = null; sim.hint = 0; sim.own = false; sim.wait = 0; sim.slow = null; sim.follow = ''; sim.guest = null; sim.wideAt = 0; sim.show = false; sim.twin = null; sim.real.clear();
-  sim.world = newWorld(lives() ? phaseAt(sim.age) : start.map((b) => ({ ...b, pos: [...b.pos], vel: [...b.vel] }))); stage.clear(); stage.turnWith = null;
+  sim.world = newWorld(lives() ? phaseAt(sim.age) : start.map((b) => ({ ...b, pos: [...b.pos], vel: [...b.vel] }))); stage.clear(); smears.clear(); stage.turnWith = null;
   if (!has(sim.selected)) select(main0().id);
 }
 /** From here on, only gravity decides. */
 function begin(title: string, own = false): void {
   if (!sim.disturbed) {
     const now = stateNow();
-    sim.world = newWorld(sim.mode === 'life' ? phaseAt(sim.age) : sim.world.clone().bodies); sim.world.gravity = sim.gravity;
+    sim.world = newWorld(sim.world.clone().bodies); sim.world.gravity = sim.gravity;
     sim.since = 0; sim.seenEvents = 0; sim.log = []; sim.freeze = now; stage.history.clear();
     for (const b of sim.world.bodies) sim.real.set(b.id, { m: b.m, r: b.r, T: b.T });
     const s = mainStar(sim.world); // remember how it was, relative to the star
@@ -298,7 +312,7 @@ function run(id: string, params: Params = {}): void {
   const x = EXPERIMENTS.find((q) => q.id === id); if (!x || (!home() && !ANYWHERE.has(id))) return; walkOff();
   if (sim.did?.id === 'swap-star') reset(); else if (sim.disturbed) fresh(); sim.rate = CALM; // the next experiment has our own Sun again
   const before = mainStar(sim.world);
-  begin(x.title); sim.did = { id, set: params };
+  begin(x.title); sim.did = { id, set: params }; tear.clear(); if (id === 'hole-earth') stage.readyWreck();
   x.apply(sim.world, params, { track: sim.track, age: sim.age });
   sim.gravity = sim.world.gravity; sim.rate = x.pace?.(params) ?? x.rate;
   if (id === 'three-body') { sim.old = null; for (const b of start) if (!has(b.id)) sim.taken.add(b.id); sim.twin = new Twin(sim.world, 'sun-c', Math.max(params.start === 'rest' ? 1000 : 1, Number(params.moved ?? 1000)), AU_KM); sim.mixed = true; }
@@ -307,7 +321,7 @@ function run(id: string, params: Params = {}): void {
   if (!home()) sim.title = inPlace(x.title);
   if (id === 'swap-star') adopt(String(params.star ?? 'betelgeuse'));
   if (['hole-earth', 'moon-falls', 'giant-moon', 'moon-ring'].includes(id)) sim.near = 'earth';
-  frame(id, params); sim.wait = 1.4; opening(id, params);
+  frame(id, params); sim.wait = 1.4; opening(id, params); if (home()) { directed = true; filmed = 0; filmRate = sim.rate; stage.turned = false; shots.begin(); director.stop(); }
   if (id === 'hole') sim.hint = performance.now() + 9000;
   sim.story = id === 'sun-gone' && home() ? { rate: sim.rate, dark: 0 } : null;
 }
@@ -378,7 +392,7 @@ function reset(): void {
 const fadeIn = (): void => void document.getElementById('view')!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1100, easing: 'ease' });
 /** One of the big events. The place stays as it is and waits. */
 async function openShow(id: string, params?: Params): Promise<boolean> { const ok = await host.open(id, params); if (ok) { sim.playing = true; fadeIn(); } return ok; }
-function closeShow(): void { if (!host.show && !host.busy) return; host.close(); fadeIn(); }
+function closeShow(): void { eventTicket++; if (movie.film && 'show' in movie.film.of) { movie.end(); stage.guide = null; stage.cast = null; } if (!host.show && !host.busy) return; host.close(); fadeIn(); }
 /** The zone round the star of this place where water can stay liquid, as the star is now. */
 function zoneNow(): { z: Zone; at: V3; up: V3 } | null {
   const s = sim.zone && !stage.far && !stage.stand ? mainStar(sim.world) : undefined; if (!s || !isSun(s) || s.kind === 'neutron') return null; const st = stateFor(s), z = zoneOf(st.L, st.T); if (!z || z.outer < s.r) return null;
@@ -472,6 +486,7 @@ function skyOf(b: Body): string {
 const KNOWN: Known = { places: WAYS.map((p) => p.id), runs: EXPERIMENTS, shows: SHOWS.map((s) => ({ id: s.id, needs: s.needs, more: s.more, cases: casesOf(s) })) };
 /** The address that opens what is on the screen now. */
 function address(): string {
+  if (movie.film) return `${location.origin}${location.pathname}#film=${movie.film.id}`;
   if (today.on && !host.show) return `${location.origin}${location.pathname}#puzzle`;
   const star = sim.here.star, s = host.model(); const view: View = s ? { show: { id: s.id, set: s.params, at: s.at } } : { place: stage.far ? GALAXY.id : sim.here.id };
   if (!s && !stage.far) {
@@ -486,6 +501,7 @@ function address(): string {
 }
 /** Opens what an address says. */
 async function openAddress(hash: string): Promise<void> {
+  const film = /^#film=([a-z-]+)$/.exec(hash)?.[1]; if (film && playFilm(film)) return;
   if (hash === '#tour') return tour(0); if (hash === '#puzzle') return today.open();
   const v = fromAddress(hash, KNOWN); if (v.show) { if (await openShow(v.show.id, v.show.set)) host.seek(v.show.at); return; }
   if (v.place) go(v.place); if (v.run) run(v.run.id, v.run.set); if (v.mass !== undefined) setMass(v.mass); if (v.age !== undefined) setAge(v.age); if (v.gravity !== undefined) setGravity(v.gravity); if (v.bodies) openBodies(v.bodies); if (v.zone) zone(true); if (v.sky) standOn(v.sky);
@@ -511,13 +527,14 @@ const between = (a: number, b: number, x: number): number => Math.exp(Math.log(a
  *  taken to be one atom in each cubic centimetre, so 12 Suns of gas fly freely for about 17 light years. */
 function gasAt(d: Death, after: number): { r: number; v: number } {
   const from = d.before.R * SUN_R; const v = d.speed / 4.740470446;
+  if (d.how === 'failed') return { r: from + (2000 / 4.740470446) * after, v: 2000 }; // a thousandth of a Sun, as fast as in the best sums for such a star (Fernandez and others 2018)
   if (d.how !== 'supernova') return { r: from + v * after, v: d.speed };
   const free = 2.23 * 206_265 * Math.cbrt(d.ejected); const t0 = free / v;
   if (after < t0) return { r: from + v * after, v: d.speed };
   const r = free * (after / t0) ** 0.4; return { r: from + r, v: ((0.4 * r) / after) * 4.740470446 };
 }
 /** How long the gas of the star's end is worth looking at, years. */
-const shown = (d: Death): number => (d.how === 'planetary' ? 40_000 : d.how === 'supernova' ? 20_000 : d.how === 'failed' ? 1.5 : 0);
+const shown = (d: Death): number => (d.how === 'planetary' ? 40_000 : d.how === 'supernova' ? 20_000 : d.how === 'failed' ? 0.01 : 0);
 /** Near an ordinary star the camera stands close. When the star swells it steps back once, to where the planets' orbits
  *  fit, and then stands still: that is how one sees the star grow over them. After an explosion it keeps ahead of the gas. */
 function direct(): void {
@@ -527,10 +544,10 @@ function direct(): void {
   const close = frameFor('sun'); let want = close;
   if (sim.disturbed) { if (sim.zoomed) return; if (sim.wideAt) want = performance.now() > sim.wideAt ? Math.max(3.4, s.r * 5) : close; else return; }
   else {
-    const d = sim.track.death; const after = sim.age - d.age; const wide = Math.max(3.3, sim.widest * SUN_R * 3.3);
+    const d = sim.track.death; const after = sim.age - d.age; const wide = Math.max(3.3, sim.widest * SUN_R * 4.6);
     if (after < 0) { const r0 = sim.track.at(0).R; if (sim.widest / r0 > 10) { const x = smooth(Math.log(1.75), Math.log(5), Math.log(s.r / SUN_R / r0)); want = between(close, wide, x); if (x > 0.02 && x < 0.98) stage.tilt(0.16 + 0.34 * x); } }
     else if (s.kind === 'whitedwarf' && (s.T ?? 9999) < 2500) want = between(close, fit(26, 1.6), smooth(Math.log(2500), Math.log(700), Math.log(Math.max(1, s.T!)))); // it goes dark: the last thing to see are the planets that still circle it
-    else if (after < shown(d)) { const gas = gasAt(d, after).r; want = between(close, Math.max(gas * 4.1, close), Math.sqrt(1 - after / shown(d))); }
+    else if (after < shown(d)) { const gas = gasAt(d, after).r; want = between(close, Math.max(gas * (d.how === 'planetary' ? 4.1 : 5.8), close), d.how === 'failed' ? 1 - smooth(0.0045, shown(d), after) : Math.sqrt(1 - after / shown(d))); } // the hole is tiny: do not go down to it before the glow is gone
   }
   if (!sim.zoomed) stage.want = want; else if (stage.want < s.r * 1.3) stage.want = s.r * 1.3;
 }
@@ -540,28 +557,65 @@ function direct(): void {
 function pace(): number {
   const d = sim.track.death; const st = sim.track.stages.find((q) => sim.age < q.to) ?? sim.track.stages.at(-1)!; const after = sim.age - d.age; const soft = d.how === 'planetary' || d.how === 'quiet';
   if (after < 0) return Math.min(Math.max((st.to - st.from) / 6, 1e-9), Math.max((d.age - sim.age) * (soft ? 0.8 : 1.6), soft ? 30 : 2e-6));
-  return Math.max(after * 0.55, soft ? 40 : 3e-6);
+  return d.how === 'failed' ? Math.max(after * 0.6, 1.2e-7) : Math.max(after * 0.55, soft ? 40 : 3e-6); // a star that falls straight in flashes for a second or two only
+}
+
+// ---------------------------------------------------------------- a film of an event
+/** Hours since it began, or years since the star's end, as the film wants it now. */
+const filmTime = (f: Film): number => ('run' in f.of ? moment(f, movie.t) * HOUR : sim.track.death.age + moment(f, movie.t));
+/** A film of a big event: the event is opened first, then its time line and its camera follow the film. */
+async function playEvent(f: Film, show: string, set?: Params): Promise<void> {
+  const mine = ++eventTicket, back = restoring; if (today.on) today.leave(); if (stage.stand) standOn(); sim.playing = true; movie.begin(f, true); const ok = await host.open(show, set ?? {}).catch(() => false); if (mine !== eventTicket || movie.film !== f) return; if (!ok) return endFilm();
+  filmStep(f.id, back); for (let i = 0; i < 200 && host.run?.whole?.() === false; i++) { await new Promise((go) => setTimeout(go, 100)); if (mine !== eventTicket || movie.film !== f) return; } // at most 20 seconds
+  movie.held = false;
+}
+let eventTicket = 0;
+function guide(f: Film): void { host.seek(moment(f, movie.t)); stage.guide = guideAt(f, movie.t); }
+const tear = new Tear(); let torn: Torn | null = null; // the small black hole goes through Earth
+function playFilm(id: string): boolean {
+  const f = FILMS.find((q) => q.id === id); if (!f) return false; ui.close(); if ('show' in f.of) { void playEvent(f, f.of.show, f.of.set); return true; } eventTicket++; closeShow(); if (today.on) today.leave(); if (stage.stand) standOn(); if (!home() || stage.far) go('solar'); reset(); sim.zone = false; sim.goal = null;
+  if ('run' in f.of) { run(f.of.run); sim.wait = 0; } else { setMass(f.of.suns); setAge(sim.track.death.age + f.time[0][1]); select('sun'); }
+  directed = false; director.stop(); stage.view = null; stage.turned = false; sim.playing = true; movie.begin(f); filmStep(id, restoring); fadeIn(); return true;
+}
+/** It has ended, or the visitor has had enough: the event goes on, and now it is theirs. */
+function filmOver(): void {
+  stage.cast = null; stage.guide = null; sim.playing = true; if (!restoring) history.replaceState(null, '', host.run ? new URL(address()).hash : location.pathname + location.search); // or the film would play again whenever the page is loaded anew
+  if (host.run || host.busy) return; if (sim.disturbed && sim.did) { directed = true; filmRate = sim.rate; if (stage.view) director.adopt(stage.view); } else { stage.view = null; director.stop(); sim.show = true; } // a star that has not ended yet does so soon
+}
+function endFilm(): void { if (movie.film) { movie.end(); filmOver(); } }
+/** A film is one step for the browser's Back button. */
+function filmStep(id: string, back: boolean): void { if (!back) history.pushState(null, '', `#film=${id}`); stands0 = whereNow(); }
+/** Our Sun's place is taken by a star of this birth mass, and it dies before our eyes. */
+function starEnd(suns: number): void { closeShow(); if (today.on) today.leave(); if (stage.stand) standOn(); if (!home() || stage.far) go('solar'); reset(); setMass(suns); watchEnd(); fadeIn(); }
+function filmLook(f: Film, dt: number): void {
+  stage.cast = new Set(f.names(movie.t));
+  const bar = cinema.bar, phone = innerWidth <= 720, lens = stage.lens(bar + (phone ? 96 : 30), bar + (phone ? 150 : bar >= 58 ? 30 : 70), phone ? 14 : 60);
+  if (sim.disturbed) filmed += dt; const star = sim.ghost ?? mainStar(sim.world) ?? null, c = f.look({ t: movie.t, dt, world: sim.world, star, gas: lives() && !sim.disturbed && sim.age > sim.track.death.age ? gasAt(sim.track.death, sim.age - sim.track.death.age).r : 0, torn, lens, yaw: stage.yaw, pitch: stage.pitch, galaxy: stage.galaxy }) ?? (sim.did ? shots.next({ id: sim.did.id, params: sim.did.set, world: sim.world, since: sim.since, star, shown: filmed, dark: !!sim.ghost && !sim.story, torn }, lens, dt) : null);
+  if (!c) return; if ('cut' in c) stage.view = director.next(c, lens, dt); else { stage.view = c; director.adopt(c); }
 }
 
 let watchLeft = 0;
 function tick(dt: number): void {
+  const f = movie.film && !('show' in movie.film.of) ? movie.film : null; if (f) movie.step(dt, sim.playing);
   let moved = 0; const again = sim.disturbed && tape.past; sim.rateNow = sim.rate;
   if (!lives()) sim.rate = Math.min(sim.rate, LIVE_MAX);
   if (sim.mode === 'live' && !sim.disturbed && sim.rate > LIVE_MAX) { rebase(); sim.mode = 'life'; }
   if (sim.mode === 'life') {
-    if (sim.playing) {
+    if (f) { const to = filmTime(f); sim.rateNow = dt > 0 ? Math.max(0, to - sim.age) / dt : 0; sim.phase += to - sim.age; sim.age = to; }
+    else if (sim.playing) {
       const p = pace(); const r = (sim.rateNow = sim.show ? Math.min(p, 1e8) : Math.min(sim.rate, p));
-      sim.age += r * dt; sim.phase += Math.min(r, 0.35) * dt;
+      sim.age += r * dt; sim.phase += r * dt;
       if (sim.show && sim.age - sim.track.death.age > Math.max(2, shown(sim.track.death) * 1.3)) { sim.show = false; sim.rate = 1000; }
     }
-    sim.world.bodies = phaseAt(sim.age);
+    sim.world.bodies = smears.update(phaseAt(sim.age), sim.playing ? sim.rateNow : 0, dt, false);
     moved = Math.abs(sim.age - sim.drawnAge); // dragging the ribbon moves time as well
     news();
   } else if (sim.disturbed && tape.past) moved = replay(dt);
   else if (sim.playing) {
     if (sim.wait > 0) sim.wait = Math.max(sim.wait - dt, stage.flying); // nothing starts before the camera has arrived
     if (sim.slow && (sim.slow.t += dt) > 5.5) sim.slow = null;
-    let r = sim.wait > 0 ? 0 : sim.slow && sim.slow.rate < sim.rate ? between(sim.slow.rate, sim.rate, smooth(2, 5.5, sim.slow.t)) : sim.rate;
+    let r = sim.wait > 0 ? 0 : sim.slow && sim.slow.rate < sim.rate ? between(sim.slow.rate, sim.rate, smooth(2, 5.5, sim.slow.t)) : sim.rate; if (directed && sim.rate === filmRate) r = Math.min(r, shots.pace); // what falls together is seen to meet, unless the visitor chose a speed
+    if (f && dt > 0) r = Math.min(LIVE_MAX, Math.max(0, filmTime(f) - sim.since) / dt);
     // Held next to something heavy, the star would fall away under the hand between two looks: take smaller steps, and if need be slow down.
     const p = sim.pin && sim.world.body(sim.pin.id); const c = p && about(p); let steps = 1;
     if (p && c && !circles(p)) { const fall = Math.sqrt(apart(p.pos, c.pos) ** 3 / (GM * sim.gravity * (p.m + c.m))); r = Math.min(r, (fall * 0.06 * 24) / Math.max(dt, 0.004)); steps = Math.min(24, Math.ceil((r * dt) / (fall * 0.06))); }
@@ -605,21 +659,35 @@ function tick(dt: number): void {
   if (sim.disturbed && !second) tape.add(moved > 0 && !again ? dt : 0, sim.world, sim.log, sim.ghost?.pos ?? mainStar(sim.world)?.pos ?? null, sim.near);
   if (!has(sim.selected)) { // what we were looking at is gone: look at what took it
     const by = [...sim.world.events].reverse().find((e) => e.id === sim.selected)?.by; const to = by && has(by) ? by : mainStar(sim.world)?.id ?? sim.world.bodies[0]?.id;
-    if (to) { const watched = stage.focus === sim.selected; sim.selected = to; if (watched) stage.look(to, Math.max(stage.dist, frameFor(to))); sim.zoomed = true; }
+    if (to) { const watched = stage.focus === sim.selected; sim.selected = to; if (watched && directed) stage.focus = to; else if (watched) stage.look(to, Math.max(stage.dist, frameFor(to))); sim.zoomed = true; }
   }
-  if (stage.focus && !has(stage.focus)) { const to = mainStar(sim.world)?.id ?? sim.world.bodies[0]?.id; if (to) stage.look(to, Math.max(stage.dist, frameFor(to))); }
-  direct();
+  if (stage.focus && !has(stage.focus)) { const to = mainStar(sim.world)?.id ?? sim.world.bodies[0]?.id; if (to && directed) stage.focus = to; else if (to) stage.look(to, Math.max(stage.dist, frameFor(to))); }
+  torn = sim.did?.id === 'hole-earth' ? tear.at(sim.world) : null; if (torn && !stage.hasWreck(torn.minutes)) torn = null;
+  if (f) filmLook(f, dt); else if (directed) film(dt); else direct();
 
-  const bodies = sim.ghost && sim.world.newsArrivesIn(stage.focus) > 0 ? [...sim.world.bodies, sim.ghost] : sim.world.bodies;
+  if (sim.disturbed) smears.clear();
+  let bodies = sim.ghost && sim.world.newsArrivesIn(stage.focus) > 0 ? [...sim.world.bodies, sim.ghost] : sim.disturbed || sim.mode === 'life' ? sim.world.bodies : smears.update(sim.world.bodies, sim.playing ? sim.rateNow : 0, dt, true);
   const states = new Map<string, StarState>();
   for (const b of bodies) if (isSun(b)) states.set(b.id, stateFor(b));
   const d = sim.track.death; const after = sim.age - d.age; const s = sun(); const mid = mainStar(sim.world); const place0 = sim.ghost?.pos ?? (mid && !circles(mid) ? mid.pos : null);
   const blast: { b: Blast; at: V3; leaves: Death['leaves'] } | null = lives() && !sim.disturbed && after > 0 && after < 90_000 && s ? { leaves: d.leaves, b: { how: d.how, since: after, speed: ((gasAt(d, after).r - d.before.R * SUN_R) / after) * 4.740470446, ejected: d.ejected, from: d.before.R * SUN_R }, at: s.pos } : null;
-  stage.draw({ bodies, states, blast, debris: sim.disturbed ? sim.world.debris : null, lines: sim.disturbed ? 'paths' : 'orbits', blur: sim.mode === 'life' ? 0.85 : Math.min(1, sim.rate / 6), gravity: sim.gravity, years: moved, old: sim.disturbed && sim.old && place0 ? { ...sim.old, at: place0 } : null, anchor: sim.ghost ? sim.ghost.pos : null, note: noteNow(), twin: sim.twin && { run: sim.twin, at: sim.twin.index(sim.world.t), turn: sim.did?.set.start === 'triangle' ? 2.05 : undefined }, zone: zoneNow(), turn: sim.playing ? Math.min(0.12, 0.015 + (sim.rateNow / 0.07) * 6.28) : 0 }, dt);
+  // Until the light has broken through everywhere, the star still looks as it did: light needs this long to cross half of it.
+  const skin = !!blast && (d.how === 'supernova' || d.how === 'failed') && after * YEAR_S < 1.5 * d.before.R * SUN_R * 499.005; if (skin) { blast!.b.skin = true; const was = sim.track.at(d.age - 1e-3); states.set('sun', was); bodies = bodies.map((b) => (b.id === 'sun' ? { ...b, kind: 'star', r: was.R * SUN_R, T: was.T } : b)); }
+  stage.draw({ bodies, states, blast, debris: sim.disturbed ? sim.world.debris : null, torn, lines: sim.disturbed ? 'paths' : 'orbits', blur: sim.mode === 'life' ? 0.85 : Math.min(1, sim.rate / 6), smears: smears.now, gravity: sim.gravity, years: moved, old: sim.disturbed && sim.old && place0 ? { ...sim.old, at: place0 } : null, anchor: sim.ghost ? sim.ghost.pos : null, note: noteNow(), twin: sim.twin && { run: sim.twin, at: sim.twin.index(sim.world.t), turn: sim.did?.set.start === 'triangle' ? 2.05 : undefined }, zone: zoneNow(), turn: sim.playing ? Math.min(0.12, 0.015 + (sim.rateNow / 0.07) * 6.28) : 0 }, dt);
+}
+/** The experiment's own camera: who matters now, and where to stand so that all of them are in the free part of the picture. */
+function film(dt: number): void {
+  if (!sim.disturbed || !sim.did) { directed = false; stage.view = null; director.stop(); return; }
+  if (sim.playing) filmed += dt; const star = sim.ghost ?? mainStar(sim.world) ?? null;
+  const phone = innerWidth <= 720, deck = parseFloat(uiBox.style.getPropertyValue('--deck')) || 0, lens = stage.lens(phone ? 120 : 84, deck, phone ? 14 : 180);
+  const s = shots.next({ id: sim.did.id, params: sim.did.set, world: sim.world, since: sim.since, star, shown: filmed, dark: !!sim.ghost && !sim.story, torn }, lens, dt);
+  if (!s) { directed = false; stage.view = null; director.stop(); return; }
+  if (stage.turned) { s.yaw = stage.yaw; s.pitch = stage.pitch; s.cut += ' by hand'; }
+  stage.view = director.next(s, lens, dt);
 }
 /** The dark is over: every planet on its straight line. */
 const allWide = (): number => (innerWidth < innerHeight ? 9 : 6);
-function allOut(): void { stage.look('', allWide()); stage.tilt(0.8); sim.zoomed = true; }
+function allOut(): void { if (directed) { stage.focus = ''; return; } stage.look('', allWide()); stage.tilt(0.8); sim.zoomed = true; }
 
 // ---------------------------------------------------------------- the film of the experiment
 /** What a moment of the film brings back besides the world. */
@@ -716,13 +784,19 @@ function tellTwin(): void {
   const i = w.index(sim.world.t); if (i > 0 && !sim.log.some((l) => l.mark === 'The two runs part') && w.gap(i) > 0.04 * w.wide0) say(w.time(i), `Here the two runs part. ${moved()} at the start ${w.km < 1.5 ? 'has' : 'have'} become ${far(w.gap(i))}, and soon the two have nothing in common.`, 'The two runs part', 3.6);
   const E = w.world.events; for (const e of E) if (e.t <= sim.world.t && !E.some((o) => o.t === e.t && o.id === e.by && o.by === e.id && E.indexOf(o) < E.indexOf(e))) { const text = tell(e, w.world), who = w.world.known.get(e.id)?.name ?? ''; if (text) say(e.t, `In the second run, ${text.replace(/^The /, 'the ')}`, `Second run: ${who.replace(/^The /, 'the ')} ${e.kind === 'escaped' ? 'leaves' : e.kind === 'swallowed' ? 'falls in' : e.kind === 'collided' ? 'is hit' : 'is torn apart'}`, e.id === 'earth' ? 3.5 : 1); }
 }
+/** Why there is a ring where a planet was. */
+function rushing(): string {
+  if (sim.disturbed || stage.stand) return ''; const rings = sim.world.bodies.filter((b) => b.kind === 'planet' && (smears.now.get(b.id)?.part ?? 0) > 0.9); if (!rings.length) return '';
+  const b = rings.find((q) => q.id === 'earth') ?? rings.at(-1)!, n = smears.now.get(b.id)!.turns;
+  return ` ${b.name} goes round ${plain(n, 2)} times a second now, so all you see is its ring.`;
+}
 function told(): { clock: string; now: string } {
   if (stage.far) return { clock: `${plain(Math.max(1000, stage.dist / LY), 2)} light years away`, now: `${stage.dist > 3e4 * LY ? 'The Milky Way, about 100,000 light years across. The Sun is one of its 100 to 400 billion stars.' : 'Between the arms of the Milky Way.'} ${GALAXY.assumed}` };
   if (sim.disturbed) {
     const lit = sim.world.bodies.some((b) => isSun(b) && (b.L ?? 0) > 0) || (sim.ghost && sim.world.newsArrivesIn(stage.focus || 'earth') > 0);
     return { clock: `${span(sim.since)} into the experiment`, now: lit ? apartNow() : 'No star shines here now. The faint light is starlight, drawn far brighter than it is.' };
   }
-  if (!lives()) { const at = new Date(sim.came + sim.stayed * 365.25 * 86_400_000); const when = Number.isNaN(at.getTime()) || sim.stayed > 5000 ? `${span(sim.stayed)} from now` : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); return { clock: when, now: sim.here.assumed }; }
+  if (!lives()) { const at = new Date(sim.came + sim.stayed * 365.25 * 86_400_000); const when = Number.isNaN(at.getTime()) || sim.stayed > 5000 ? `${span(sim.stayed)} from now` : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); return { clock: when, now: (sim.here.assumed + rushing()).trim() }; }
   const s = sim.track.at(sim.age); const d = sim.track.death; const after = sim.age - d.age;
   const wide = s.R >= 1.05 ? `${plain(s.R, s.R < 10 ? 2 : 3)} times as wide as the Sun today` : s.R > 0.95 ? (home() ? 'as wide as today' : 'as wide as the Sun') : s.R > 0.06 ? `${plain(s.R * 100, 2)}% as wide as the Sun today` : s.phase === 'hole' ? `${far(2 * s.R * SUN_R)} wide` : s.R > 1e-3 ? `${plain(s.R * 109.2, 2)} times as wide as Earth` : `${far(2 * s.R * SUN_R)} wide`;
   const eaten = sim.gone.filter((id) => id !== 'pluto').map((id) => start.find((b) => b.id === id)!.name);
@@ -731,7 +805,7 @@ function told(): { clock: string; now: string } {
     const said = d.how === 'supernova' ? `after the explosion. The gas flies off at ${plain(g.v, 2)} km/s and is ${far(gas)} across.` : d.how === 'planetary' ? `after it let go of its outer layers. The gas is ${far(gas)} across.` : d.how === 'failed' ? 'after it fell in on itself.' : 'after its fire went out.';
     return { clock: `${span(after)} ${said.split('. ')[0].replace(/\.$/, '')}`, now: said.includes('. ') ? said.split('. ').slice(1).join('. ') : `${plainPhase(s, sim.mass)}, ${wide}.` };
   }
-  return { clock: `${fmtAge(sim.age)} old`, now: `${plainPhase(s, sim.mass)}, ${wide}.${eaten.length ? ` It has swallowed ${eaten.length < 3 ? eaten.join(' and ') : `every planet out to ${eaten.at(-1)}`}.` : ''}` };
+  return { clock: `${fmtAge(sim.age)} old`, now: `${plainPhase(s, sim.mass)}, ${wide}.${eaten.length ? ` It has swallowed ${eaten.length < 3 ? eaten.join(' and ') : `every planet out to ${eaten.at(-1)}`}.` : ''}${rushing()}` };
 }
 /** The world that fills the picture, if it is not a star. */
 const portrait = (): Body | undefined => {
@@ -778,14 +852,17 @@ function model(now: number): UiModel {
 let last = performance.now();
 function loop(now: number): void {
   stage.keepUp(now - last, whereNow()); const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (host.run) host.tick(dt, sim.playing && !ui.holding()); else tick(dt);
-  ui.update(model(now));
+  const event = movie.film && 'show' in movie.film.of ? movie.film : null; if (event) { movie.step(dt, sim.playing); if (movie.film === event) guide(event); }
+  if (event && !host.run && !movie.held) endFilm(); // the event could not go on
+  if (host.run) host.tick(dt, !movie.film && sim.playing && !ui.holding()); else tick(dt);
+  const m = model(now); ui.update(m); cinema.update(movie.film ? (host.run ? host.clock : movie.film.corner(moment(movie.film, movie.t), movie.t, stage.dist)) : '', sim.playing, movie.film ? dark(movie.film, movie.t) : 0);
   requestAnimationFrame(loop);
 }
 stage.want = stage.dist = frameFor('sun'); stage.faceGalaxy(-0.75, true); stage.tilt(0.16);
 const uiBox = document.getElementById('ui')!;
 /** Keep the middle of the picture clear of the controls, and on a phone clear of an open sheet as well. */
 const raise = (): void => {
+  if (movie.film) { stage.raise = stage.aside = 0; return; }
   const panel = uiBox.querySelector<HTMLElement>('.ul-panel'), phone = innerWidth <= 720, sheet = phone ? panel?.offsetHeight ?? 0 : 0; stage.aside = phone || !panel?.offsetWidth ? 0 : (panel.offsetLeft > innerWidth / 3 ? 0.5 : -0.5) * (panel.offsetWidth + 16);
   stage.raise = ((parseFloat(uiBox.style.getPropertyValue('--deck')) || 0) + sheet) * (sheet ? 0.45 : 0.36); };
 setInterval(raise, 200);
@@ -803,10 +880,10 @@ setInterval(() => {
   if (restoring || host.busy) return; const w = whereNow(); if (w === stands0) return; stands0 = w; ui.say('');
   const walking = sim.tour >= 0; history[walking && walked ? 'replaceState' : 'pushState'](null, '', new URL(address()).hash || location.pathname + location.search); walked = walking; // the whole tour is one step back
 }, 200);
-addEventListener('popstate', () => { sim.tour = -1; walked = false; void restore(); });
+addEventListener('popstate', () => { restoring = true; endFilm(); sim.tour = -1; walked = false; void restore(); });
 
 // For tests, pictures and agents.
-const lab = { sim, stage, ui, setAge, setMass, select, selectAll, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p: Part) => forecast(sim.world, p), watchEnd, place, letGo, go, standOn, address, openAddress, tour, zone, goal, today, places: WAYS, shows: SHOWS, host, openShow, closeShow, angleOf, model, tape, rewind, HOUR, REAL_STARS };
+const lab = { sim, stage, ui, setAge, setMass, select, selectAll, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p: Part) => forecast(sim.world, p), watchEnd, place, letGo, go, standOn, address, openAddress, tour, zone, goal, today, places: WAYS, shows: SHOWS, host, openShow, closeShow, angleOf, model, tape, movie, playFilm, endFilm, rewind, HOUR, REAL_STARS };
 export type Lab = typeof lab;
 Object.assign(window, { lab });
 if (location.hash.length > 1) void restore(); // only now: the tour needs all of the above

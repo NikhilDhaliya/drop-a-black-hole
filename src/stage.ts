@@ -4,10 +4,13 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GM, SUN_R, type Blast, type Death, type Body, type Debris, type Frame, type Seen, type Spot, type StarState, type V3 } from './types';
+import type { View } from './director';
+import type { Guide } from './films/film';
 import { starColor } from './physics/star';
 import type { Twin } from './physics/twin';
 import { ZoneView } from './scene/zone';
 import type { Zone } from './physics/life';
+import type { Smear } from './physics/smear';
 import { StarView } from './scene/star';
 import { BlastView } from './scene/blast';
 import { HoleView } from './scene/hole';
@@ -16,6 +19,8 @@ import { FARTHEST, LY, Outside } from './scene/outside';
 import { PlanetView, type Weather } from './scene/planets';
 import { DebrisView, Trail, hideUniform } from './scene/trails';
 import type { ShowRun } from './shows/show';
+import type { Torn } from './physics/torn';
+import type { Wreck } from './scene/wreck';
 
 const scene3 = (p: V3, out = new THREE.Vector3()): THREE.Vector3 => out.set(p[0], p[2], -p[1]);
 const MOON_R = 1737.4 / 149_597_870.7;
@@ -29,8 +34,10 @@ export interface Scene {
   debris: Debris | null;
   /** 'orbits' draws each body's ellipse, 'paths' where it has really been. */
   lines: 'orbits' | 'paths';
-  /** 0 to 1: time runs so fast that an orbit is a full even ring. */
+  /** 0 to 1: time runs so fast that an orbit is a full even line. */
   blur: number;
+  /** Bodies that go round too fast for an eye to follow (physics/smear.ts): drawn as an arc, or a whole ring. */
+  smears: ReadonlyMap<string, Smear>;
   gravity: number;
   years: number; // how much world time passed since the last frame
   turn: number; // how fast stars turn on the screen, radians a second
@@ -39,6 +46,7 @@ export interface Scene {
   anchor: V3 | null; // what the camera turns round when it looks at nothing in particular; without it, the centre of mass
   zone: { z: Zone; at: V3; up: V3 } | null; // where water can stay liquid, round this star, and the axis its planets go round
   twin?: { run: Twin; at: number; turn?: number } | null; // a second run of the same bodies, and the moment of it that belongs to this picture; turn: how far round the lines reach back, for bodies that follow each other on one circle
+  torn?: Torn | null; // the small black hole goes through Earth: which moment of it, where, and from which side
   note: { id: string; text: string; from?: string } | null; // said next to a body in place of its name, with a line from the body it is measured from
 }
 
@@ -114,6 +122,16 @@ export class Stage {
   private slide = 1; // how far a flight to another body has come, 0 to 1
   private set = 0; // the distance the flight started from
   private lasts = 1.5; // seconds
+  private wreck: Wreck | null = null; private wreckAsked = false; private globe: { since: number; turn: THREE.Quaternion } | null = null;
+  /** Is there a calculated picture for this minute? */
+  hasWreck(minutes: number): boolean { const w = this.wreck; return !!w && minutes >= w.from && minutes <= w.to; }
+  /** How much of the picture is the calculated one: all of it, and in its last half hour less and less. */
+  private wreckPart(minutes: number): number { return this.hasWreck(minutes) ? 1 - smooth(this.wreck!.to - 32, this.wreck!.to, minutes) : 0; }
+  /** Get the calculated Earth ready before it is needed. Without it, or if it cannot be had, the simple dots are drawn. */
+  readyWreck(): void {
+    if (this.wreckAsked) return; this.wreckAsked = true;
+    import('./scene/wreck').then(({ Wreck }) => Wreck.load(this.big)).then((w) => { w.group.visible = false; this.scene.add(w.group); return w.warm(this.renderer, this.scene, this.camera).then(() => { this.wreck = w; }, (e) => { this.scene.remove(w.group); w.dispose(); throw e; }); }).catch((e) => { this.wreckAsked = false; console.warn('No torn Earth:', e); });
+  }
   private focusAt: V3 = [0, 0, 0];
   private camAt: V3 = [0, 0, 0];
   /** CSS pixels the middle of the picture is moved up, to sit clear of the controls below it. */
@@ -130,6 +148,12 @@ export class Stage {
   set turnWith(id: string | null) { this.history.turn = id; this.lastAngle = NaN; }
   /** Called when the visitor zooms by hand. */
   onZoom: () => void = () => undefined;
+  /** Where an event's own camera stands now (src/director.ts). Whoever zooms or picks something takes over; turning only turns it. */
+  /** In a film only these have a name and a path. */
+  cast: ReadonlySet<string> | null = null;
+  view: View | null = null; turned = false; onTake: () => void = () => undefined;
+  /** The visitor has the camera again, from where it is. */
+  private take(): void { if (!this.view) return; this.view = null; this.from = [...this.focusAt]; this.slide = 0; this.set = this.dist; this.long = false; this.onTake(); }
   onPick: (id: string) => void = () => undefined;
   /** Moving bodies by hand: may this one be moved; it is taken (returns the body it is measured from); it is here now; it is let go. */
   canGrab: (id: string) => boolean = () => false;
@@ -180,7 +204,7 @@ export class Stage {
     this.bloom.setSize(this.width * this.dpr * 0.5, this.height * this.dpr * 0.5);
     this.camera.aspect = this.width / this.height;
     // A phone held upright gets a wider view, so that the same things fit across.
-    this.camera.fov = this.wide();
+    this.camera.fov = this.wide(); this.zoomed = 1;
     this.camera.updateProjectionMatrix();
   }
 
@@ -202,7 +226,7 @@ export class Stage {
     };
     const drop = (): void => { const g = this.grab; if (!g) return; this.grab = null; if (g.view) { this.from = [...this.focusAt]; this.slide = 0; this.set = this.dist; } this.onDrop(g.id); };
     c.addEventListener('pointerdown', (e) => { if (blocked(e)) return; take = down.size ? null : under(e); if (down.size) drop(); c.setPointerCapture(e.pointerId); down.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; this.held = true; this.vyaw = this.vpitch = 0; pinch = 0; });
-    c.addEventListener('dblclick', (e) => { if (!blocked(e)) { this.want *= 0.5; this.byHand = true; this.onZoom(); } });
+    c.addEventListener('dblclick', (e) => { if (!blocked(e)) { this.take(); this.want *= 0.5; this.byHand = true; this.onZoom(); } });
     c.addEventListener('pointermove', (e) => {
       const p = down.get(e.pointerId); if (!p) { if (e.pointerType === 'mouse') c.style.cursor = !blocked(e) && under(e) ? 'move' : ''; return; }
       const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
@@ -212,15 +236,15 @@ export class Stage {
       }
       if (this.grab) return drag(e, dy);
       if (take) return; // it may become a move: do not turn the view meanwhile
-      if (down.size === 1) { const k = 0.0042; if (moved > 6) { this.lean = this.swing = null; this.byHand = true; } { const z = this.stand ? this.camera.fov / 60 : 1, q = this.stand ? -1 : 1; this.yaw -= dx * k * z * q; this.pitch += dy * k * z; this.vyaw = -dx * k * z * q; this.vpitch = dy * k * z; } }
-      else if (down.size === 2) { const [a, b] = [...down.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) { this.want *= pinch / d; this.byHand = true; this.onZoom(); } pinch = d; }
+      if (down.size === 1) { const k = 0.0042; if (moved > 6) { this.lean = this.swing = null; this.byHand = this.turned = true; } { const z = this.stand ? this.camera.fov / 60 : 1, q = this.stand ? -1 : 1; this.yaw -= dx * k * z * q; this.pitch += dy * k * z; this.vyaw = -dx * k * z * q; this.vpitch = dy * k * z; } }
+      else if (down.size === 2) { const [a, b] = [...down.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) { this.take(); this.want *= pinch / d; this.byHand = true; this.onZoom(); } pinch = d; }
     });
     const up = (e: PointerEvent): void => {
       if (!down.delete(e.pointerId)) return; pinch = 0; take = null; drop(); if (down.size) return; this.held = false;
       if (moved < 6) { const hit = this.screen.map((s) => ({ id: s.id, d: Math.hypot(s.x - e.clientX, s.y - e.clientY) - s.r })).filter((s) => s.d < 16).sort((a, b) => a.d - b.d)[0]; if (hit) this.onPick(hit.id); }
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', (e) => { e.preventDefault(); this.want *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0024 * (this.want > 2e4 ? (this.want > 1500 * LY && this.want < 14_000 * LY ? 6 : 2.4) : 1) * (e.deltaMode ? 16 : 1)); this.byHand = true; this.onZoom(); }, { passive: false });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.take(); this.want *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0024 * (this.want > 2e4 ? (this.want > 1500 * LY && this.want < 14_000 * LY ? 6 : 2.4) : 1) * (e.deltaMode ? 16 : 1)); this.byHand = true; this.onZoom(); }, { passive: false });
   }
 
   private bodiesNow: Body[] = [];
@@ -237,41 +261,54 @@ export class Stage {
   /** A show takes the picture over: nothing else is drawn, and the camera is its own. */
   openShow(run: ShowRun): void {
     this.closeShow(); this.kept = { yaw: this.yaw, pitch: this.pitch, dist: this.dist, want: this.want }; this.showing = run; this.byHand = false; this.lean = this.swing = null; this.vyaw = this.vpitch = 0;
-    const c = run.camera(0); this.dist = this.want = c.dist; if (c.pitch !== undefined) this.pitch = c.pitch; if (c.yaw !== undefined) this.yaw = c.yaw;
+    const c = run.camera(0); this.dist = this.want = c.dist; if (c.pitch !== undefined) this.pitch = c.pitch; if (c.yaw !== undefined) this.yaw = c.yaw; this.kept0 = { yaw: this.yaw, pitch: this.pitch }; this.guided = -1;
     for (const o of this.scene.children) if (o !== this.sky.group) { o.userData.was = o.visible; o.visible = false; }
     for (const el of this.labels.values()) el.style.opacity = '0'; this.outside.hide(); this.screen = []; this.scene.add(run.group);
   }
   closeShow(): void {
-    if (!this.showing) return; this.scene.remove(this.showing.group); this.showing = null;
+    if (!this.showing) return; if (this.zoomed !== 1) this.lensTo(1); this.guide = null; this.scene.remove(this.showing.group); this.showing = null;
     for (const o of this.scene.children) if ('was' in o.userData) { o.visible = o.userData.was as boolean; delete o.userData.was; }
     if (this.kept) { this.yaw = this.kept.yaw; this.pitch = this.kept.pitch; this.dist = this.kept.dist; this.want = this.kept.want; this.kept = null; } this.vyaw = this.vpitch = 0;
   }
+  /** The film of a big event leads the camera: beside the event's own (src/films/film.ts). */
+  guide: Guide | null = null; private guided = -1; private zoomed = 1;
+  private lead(g: Guide, c: ReturnType<ShowRun['camera']>, dt: number, at: number): void {
+    const jump = g.snap || this.guided < 0 || Math.abs(at - this.guided) > 0.06, go = (rate: number): number => (jump ? 1 : 1 - Math.exp(-dt * rate)), h = g.hold, turn = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Math.cos(b - a)); this.guided = at;
+    let far = c.dist, yaw = c.yaw ?? this.kept0.yaw, pitch = c.pitch ?? this.kept0.pitch; if (h) { far = Math.exp(Math.log(far) + (Math.log(h.dist) - Math.log(far)) * h.w); yaw += turn(yaw, h.yaw) * h.w; pitch += (h.pitch - pitch) * h.w; }
+    this.byHand = false; this.vyaw = this.vpitch = 0; this.yaw += turn(this.yaw, yaw + g.yaw) * go(2.6); this.pitch += (pitch + g.pitch - this.pitch) * go(2); this.want = far * g.far; if (jump) this.dist = this.want; if (g.zoom !== this.zoomed) this.lensTo(g.zoom);
+  }
+  private kept0 = { yaw: 0, pitch: 0.3 }; // how the camera stood when the event was opened: some events leave a turn to the visitor
+  private lensTo(zoom: number): void { this.zoomed = zoom; this.camera.fov = (2 * Math.atan(Math.tan((this.wide() * Math.PI) / 360) / zoom) * 180) / Math.PI; this.camera.updateProjectionMatrix(); }
   drawShow(run: ShowRun, at: number, dt: number): void {
-    this.time += dt; const f = this.frameOf(dt); const c = run.camera(at);
+    this.time += dt; const f = this.frameOf(dt); const c = run.camera(at), g = this.guide;
+    if (g) this.lead(g, c, dt, at); else if (this.guided >= 0) { this.guided = -1; if (this.zoomed !== 1) this.lensTo(1); }
+    if (g) { /* the film leads */ } else
     if (!this.byHand) { this.want = c.dist; if (c.pitch !== undefined && !this.held) this.pitch += (c.pitch - this.pitch) * (1 - Math.exp(-dt * 1.8)); if (c.yaw !== undefined && at > 0 && !this.held) this.yaw += Math.atan2(Math.sin(c.yaw - this.yaw), Math.cos(c.yaw - this.yaw)) * (1 - Math.exp(-dt * 2.6)); }
-    this.want = Math.min(c.max, Math.max(c.min, this.want));
+    if (!g) this.want = Math.min(c.max, Math.max(c.min, this.want));
     if (!this.held) { this.yaw += this.vyaw; this.pitch += this.vpitch; const slow = Math.exp(-dt * 4.5); this.vyaw *= slow; this.vpitch *= slow; }
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch)); this.dist = Math.exp(Math.log(this.dist) + (Math.log(this.want) - Math.log(this.dist)) * (1 - Math.exp(-dt * 3.4)));
     this.lift += (this.raise - this.lift) * (1 - Math.exp(-dt * 5)); this.beside += (this.aside - this.beside) * (1 - Math.exp(-dt * 5));
-    const cp = Math.cos(this.pitch); const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp); const eye = back.clone().multiplyScalar(this.dist); if (c.target) eye.add(new THREE.Vector3(...c.target));
+    const cp = Math.cos(this.pitch); const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp); const eye = back.clone().multiplyScalar(this.dist); const goal = new THREE.Vector3(...(c.target ?? [0, 0, 0])); if (g) { goal.multiplyScalar(g.aim); if (g.hold?.target) goal.lerp(new THREE.Vector3(...g.hold.target), g.hold.aimed); } eye.add(goal);
     this.camera.position.set(0, 0, 0); this.camera.lookAt(back.clone().negate()); this.camera.rotateX(-Math.atan(this.lift * f.pixel * this.dpr)); this.camera.rotateY(-Math.atan(this.beside * f.pixel * this.dpr)); this.camera.updateMatrixWorld();
     const k = 1 / this.dist; run.group.scale.setScalar(k); run.group.position.copy(eye).multiplyScalar(-k); hideUniform.value.forEach((v) => v.set(0, 0, 0, 0));
     this.sky.bake(this.renderer); run.update(at, dt, f, { camera: this.camera, eye, dist: this.dist, k, yaw: this.yaw, pitch: this.pitch, sky: this.sky.cube, held: this.held, renderer: this.renderer });
     this.sky.update(f, run.sky(at)); this.bloom.strength = run.bloom ?? 0.42; this.renderer.toneMappingExposure = 1; this.composer.render(dt);
   }
+  /** Half of what is free of the picture, as tangents: `top` and `bottom` CSS pixels are covered, `side` on each side. */
+  lens(top: number, bottom: number, side: number): { x: number; y: number } { const p = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.height, h = this.height / 2; return { x: p * Math.max(60, this.width / 2 - Math.abs(this.aside) - side), y: p * Math.max(60, Math.min(h - this.raise - top, h + this.raise - bottom)) }; }
   /** AU in one CSS pixel, at the distance of what we look at. */
   get perPixel(): number { return (this.dist * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.height; }
   private frameOf(dt: number): Frame { return { time: this.time, dt, dpr: this.dpr, height: this.height * this.dpr, pixel: (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / (this.height * this.dpr), big: this.big }; }
 
   /** Look at another body. The camera glides there. */
   look(id: string, want?: number): void {
-    this.climb();
+    this.climb(); this.take();
     if (id !== this.focus || (want && this.slide >= 1 && Math.abs(Math.log(want / this.dist)) > 0.7)) { this.from = [...this.focusAt]; this.slide = 0; this.set = this.dist; this.focus = id; this.long = false; }
     if (want) this.want = want;
   }
   /** A long flight to `want`, slow enough to see what lies between. `way`: where the old middle of the picture stands, AU from the
    *  new place's own middle, when the place has changed. */
-  travel(want: number, way?: V3): void { this.climb(); this.from = way ? [this.focusAt[0] + way[0], this.focusAt[1] + way[1], this.focusAt[2] + way[2]] : [...this.focusAt]; if (way) this.focusAt = [...this.from]; this.slide = 0; this.set = this.dist; this.want = want; this.long = true; }
+  travel(want: number, way?: V3): void { this.climb(); this.take(); this.from = way ? [this.focusAt[0] + way[0], this.focusAt[1] + way[1], this.focusAt[2] + way[2]] : [...this.focusAt]; if (way) this.focusAt = [...this.from]; this.slide = 0; this.set = this.dist; this.want = want; this.long = true; }
   /** Far enough out for the galaxy to be the thing on the screen. */
   get far(): boolean { return this.want > 2000 * LY && this.dist > 700 * LY; }
   /** The whole Milky Way, from the side that shows it best. */
@@ -279,7 +316,7 @@ export class Stage {
   /** Standing just above a world: the wheel is a telescope then, and dragging turns the head. */
   stand: { id: string; fov: number } | null = null;
   private wide(): number { return this.camera.aspect < 0.8 ? 58 : 42; }
-  land(id: string): void { this.stand = { id, fov: this.wide() * 1.15 }; this.focus = id; this.slide = 1; this.yaw = this.pitch = 0; this.vyaw = this.vpitch = 0; this.swing = this.lean = null; this.turnWith = ''; this.fresh = true; }
+  land(id: string): void { this.take(); this.stand = { id, fov: this.wide() * 1.15 }; this.focus = id; this.slide = 1; this.yaw = this.pitch = 0; this.vyaw = this.vpitch = 0; this.swing = this.lean = null; this.turnWith = ''; this.fresh = true; }
   /** Up and away from it again. */
   climb(): void { if (!this.stand) return; this.stand = null; this.camera.up.set(0, 1, 0); this.camera.fov = this.wide(); this.camera.updateProjectionMatrix(); this.yaw = 0; this.pitch = 0.3; }
   private fresh = false;
@@ -317,6 +354,7 @@ export class Stage {
   /** Be there at once, without a glide. */
   jump(): void { this.climb(); this.slide = 1; this.dist = this.want * 2.2; }
   /** Turn so that the middle of the Milky Way stands `aside` radians to the side of what we look at. */
+  get galaxy(): { yaw: number; pitch: number } { const g = GALACTIC_CENTRE; return { yaw: Math.atan2(-g.x, -g.z), pitch: Math.asin(Math.max(-1, Math.min(1, -g.y))) }; }
   faceGalaxy(aside: number, now = false): void { const g = GALACTIC_CENTRE; this.swing = Math.atan2(-g.x, -g.z) + aside; if (now) this.yaw = this.swing; this.lean = Math.asin(Math.max(-1, Math.min(1, -g.y))) + 0.06; this.vyaw = 0; }
   /** Ease to this height above the planets' plane, unless the visitor takes the camera. */
   tilt(pitch: number): void { this.lean = pitch; }
@@ -330,6 +368,8 @@ export class Stage {
   }
 
   draw(s: Scene, dt: number): void {
+    // The hole feels what it tears apart; the page's own one does not, so while there is the calculated picture its place is taken from there.
+    const part = s.torn ? this.wreckPart(s.torn.minutes) : 0; if (part && s.torn) { const { at, along, minutes } = s.torn, out = this.wreck!.holeOut(minutes); s = { ...s, bodies: s.bodies.map((b) => (b.id === 'hole' ? { ...b, pos: b.pos.map((x, i) => x + (at[i] + along[i] * out - x) * part) as V3 } : b)) }; }
     this.time += dt; this.bodiesNow = s.bodies;
     const f = this.frameOf(dt);
     // No focus means the centre of mass of everything.
@@ -350,13 +390,14 @@ export class Stage {
     // While the body we look at is in the visitor's hand, the camera stands still.
     const goal = by ? ([0, 1, 2].map((i) => by.pos[i] + g!.view![i]) as V3) : target?.pos ?? s.anchor ?? (all > 0 ? ([0, 1, 2].map((i) => s.bodies.reduce((q, b) => q + b.pos[i] * b.m, 0) / all) as V3) : this.focusAt);
     const on = this.stand && s.bodies.find((b) => b.id === this.stand!.id); if (this.stand && !on) this.climb();
-    if (this.slide < 1 && !on) {
+    if (this.view && !on && !g) { const v = this.view; this.slide = 1; this.lean = this.swing = null; if (!this.turned) { this.yaw = v.yaw; this.pitch = v.pitch; } this.focusAt = [v.at[0], v.at[1], v.at[2]]; this.dist = this.want = v.dist; }
+    else if (this.slide < 1 && !on) {
       const way = Math.hypot(goal[0] - this.from[0], goal[1] - this.from[1], goal[2] - this.from[2]);
       if (this.slide === 0) { const long = this.flight(way, this.want, 0).long; this.lasts = this.long ? Math.max(1.6, Math.min(5, 1 + 0.25 * long)) : Math.max(0.9, Math.min(2.3, 0.75 + 0.13 * long)); }
       if (!this.grab) this.slide = Math.min(1, this.slide + Math.min(dt, 0.05) / this.lasts); const e = this.slide * this.slide * (3 - 2 * this.slide);
       const at = this.flight(way, this.want, e); this.dist = at.dist; this.focusAt = [0, 1, 2].map((i) => this.from[i] + (goal[i] - this.from[i]) * at.u) as V3;
     }
-    if (this.slide >= 1) { this.focusAt = [...goal]; this.dist = Math.exp(Math.log(this.dist) + (Math.log(this.want) - Math.log(this.dist)) * (1 - Math.exp(-dt * 3.4))); }
+    if (this.slide >= 1 && !(this.view && !on && !g)) { this.focusAt = [...goal]; this.dist = Math.exp(Math.log(this.dist) + (Math.log(this.want) - Math.log(this.dist)) * (1 - Math.exp(-dt * 3.4))); }
     this.lift += (this.raise - this.lift) * (this.time < 0.5 ? 1 : 1 - Math.exp(-dt * 5)); this.beside += (this.aside - this.beside) * (1 - Math.exp(-dt * 5));
     const cp = Math.cos(this.pitch);
     const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
@@ -370,14 +411,15 @@ export class Stage {
     const drawn = new Map<string, number>(); // radius in scene units, enlarged when far
     for (const b of s.bodies) {
       const spot = this.put(b.pos, b.r, k, { pos: new THREE.Vector3(), k, dist: 0 });
-      const least = (b.kind === 'hole' ? 0 : on ? 1.3 : 2.5 + 2.6 * Math.max(0, Math.log10(b.r / MOON_R))) * f.pixel * this.dpr * spot.dist;
+      const extra = !!this.cast && !this.cast.has(b.id) && (b.kind === 'planet' || b.kind === 'moon'); // in a film only those it is about are drawn larger than they are
+      const least = (b.kind === 'hole' || extra ? 0 : on ? 1.3 : 2.5 + 2.6 * Math.max(0, Math.log10(b.r / MOON_R))) * f.pixel * this.dpr * spot.dist;
       const r = Math.pow(Math.pow(b.r, 4) + Math.pow(least, 4), 0.25);
       spots.set(b.id, spot); drawn.set(b.id, r * k);
     }
     const lights = s.bodies.filter((b) => isSun(b) && (b.L ?? 0) > 0);
 
     // What hides the lines behind it: the biggest four on the screen.
-    const hiders = s.bodies.map((b) => ({ b, a: (drawn.get(b.id) ?? 0) / Math.max(1e-30, spots.get(b.id)!.pos.length()) })).sort((a, b) => b.a - a.a).slice(0, 4);
+    const hiders = s.bodies.filter((b) => (s.smears.get(b.id)?.part ?? 0) < 0.5 || this.riding(b, s, spots.get(b.id)!.dist) > 0.5).map((b) => ({ b, a: (drawn.get(b.id) ?? 0) / Math.max(1e-30, spots.get(b.id)!.pos.length()) })).sort((a, b) => b.a - a.a).slice(0, 4);
     hideUniform.value.forEach((v, i) => { const h = hiders[i]; if (h && h.a > 2 * f.pixel) { const p = spots.get(h.b.id)!.pos; v.set(p.x, p.y, p.z, drawn.get(h.b.id)! * 0.98); } else v.set(0, 0, 0, 0); });
 
     // Stars and remnants
@@ -407,6 +449,7 @@ export class Stage {
       if (grown > 1.5) w.sun.lerp(spot.pos.clone().normalize().negate(), 0.92 * smooth(1.5, 5, grown)).normalize();
       if (grown > 3 && b.kind === 'planet') for (const l of lights) { const p = spots.get(l.id)!; const between = p.pos.clone().normalize().angleTo(spot.pos.clone().normalize()); const sum = drawn.get(l.id)! / p.pos.length() + r / spot.pos.length(); show = Math.min(show, smooth(0.95, 1.5, between / sum)); }
       if (b.kind === 'moon' && b.parent) { const p = spots.get(b.parent); if (p) { const apart = p.pos.clone().normalize().angleTo(spot.pos.clone().normalize()) / f.pixel / this.dpr; const sum = (drawn.get(b.parent)! / p.pos.length() + r / spot.pos.length()) / f.pixel / this.dpr; show = smooth(1.2, 2.2, apart / sum) || (spot.dist < b.r * 400 ? 1 : 0); } }
+      const fast = s.smears.get(b.id); if (fast) show *= Math.max(1 - smooth(0.2, 0.7, fast.part), this.riding(b, s, spot.dist));
       v.update(b, spot, r, w, show, f, b.look === 'earth' ? 1.2 : 0);
       v.order(rank.get(b.id)!);
     }
@@ -433,10 +476,12 @@ export class Stage {
     this.blast.group.traverse((o) => { o.renderOrder = 200; });
 
     const cam = this.camAt;
-    if (s.debris) this.debris.update(s.debris, (x, y, z, out, i) => { out[i] = (x - cam[0]) * k; out[i + 1] = (z - cam[2]) * k; out[i + 2] = -(y - cam[1]) * k; }, f); else this.debris.points.visible = false;
+    this.tearEarth(s, lights, k, f, rank, part);
+    if (s.debris) this.debris.update(s.debris, (x, y, z, out, i) => { out[i] = (x - cam[0]) * k; out[i + 1] = (z - cam[2]) * k; out[i + 2] = -(y - cam[1]) * k; }, f, 1 - part); else this.debris.points.visible = false;
     this.debris.points.renderOrder = 150;
     this.zone.update(on || this.outside.part(this.dist) > 0.01 ? null : s.zone?.z ?? null, s.zone ? this.put(s.zone.at, 0, k, { pos: new THREE.Vector3(), k, dist: 0 }).pos : this.zone.mesh.position, scene3(s.zone?.up ?? [0, 0, 1]).normalize(), k, dt);
-    this.drawTrails(s, k, f);
+    this.drawTrails(s, k, f, spots, drawn); if (this.cast) for (const [id, t] of this.trails) if (!this.cast.has(id)) t.mesh.visible = false;
+    if (part && s.torn!.minutes > -3) { const l = this.trails.get('hole'); if (l) l.mesh.visible = false; }
     this.drawLabels(s, spots, drawn, f);
 
     // Time and the camera go on while a body is held under the pointer: it stays under it.
@@ -453,6 +498,22 @@ export class Stage {
     for (const [id, v] of map) if (!s.bodies.some((b) => b.id === id && is(b))) { this.scene.remove(v.group); end(v); map.delete(id); }
   }
 
+  /** 0 to 1: the camera flies along with this body, right beside it, and so sees it as it is however fast time runs. */
+  private riding(b: Body, s: Scene, dist: number): number {
+    if (this.stand) return b.id === this.stand.id || s.bodies.find((q) => q.id === this.stand!.id)?.parent === b.id ? 1 : 0;
+    const at = s.bodies.find((q) => q.id === this.focus); if (!at || (at !== b && at.parent !== b.id)) return 0;
+    const about = (b.kind === 'moon' && s.bodies.find((q) => q.id === b.parent)) || s.bodies.find((q) => q.kind !== 'planet' && q.kind !== 'moon'); if (!about) return 0;
+    return 1 - smooth(0.03, 0.2, dist / Math.hypot(b.pos[0] - about.pos[0], b.pos[1] - about.pos[1], b.pos[2] - about.pos[2]));
+  }
+  /** The calculated Earth in place of the globe, while there is one for this moment. */
+  private tearEarth(s: Scene, lights: Body[], k: number, f: Frame, rank: Map<string, number>, show: number): void {
+    const w = this.wreck, t = s.torn; if (!t) this.globe = null; if (!w) return;
+    const v = this.planets.get('earth'); w.group.visible = show > 0; if (!t || !show) return;
+    if (v && (!this.globe || t.minutes < this.globe.since)) this.globe = { since: t.minutes, turn: v.facing() }; if (v) v.group.visible = false;
+    const turn = this.globe?.turn ?? new THREE.Quaternion(), sun = lights[0] ? scene3([0, 1, 2].map((i) => lights[0].pos[i] - t.at[i]) as V3).normalize() : new THREE.Vector3(1, 0, 0);
+    w.update(t.minutes, { at: this.put(t.at, 0, k, { pos: new THREE.Vector3(), k, dist: 0 }).pos, k, along: scene3(t.along), up: new THREE.Vector3(0, 1, 0).applyQuaternion(turn), sun, light: lights[0] ? [1, 1, 1] : [0, 0, 0], globe: turn, since: this.globe?.since, show }, f);
+    w.order(rank.get('earth') ?? rank.get('hole') ?? 10);
+  }
   /** Light and weather. Seas take time to freeze and to boil away: 3.5e27 J against the sunlight that Earth catches. */
   private feel(b: Body, lights: Body[], s: Scene, dt: number): Weather {
     let w = this.weather.get(b.id);
@@ -480,7 +541,7 @@ export class Stage {
   /** Start fresh: no leftover ice or fire. */
   clear(): void { this.weather.clear(); this.history.clear(); }
 
-  private drawTrails(s: Scene, k: number, f: Frame): void {
+  private drawTrails(s: Scene, k: number, f: Frame, spots: Map<string, Spot>, drawn: Map<string, number>): void {
     const cam = this.camAt; const live = new Set<string>();
     const get = (id: string, color: string): Trail => { let t = this.trails.get(id); if (!t) { t = new Trail(History.N + 1, color); t.mesh.renderOrder = 5; this.trails.set(id, t); this.scene.add(t.mesh); } live.add(id); return t; };
     const write = (t: Trail, i: number, x: number, y: number, z: number, a: number): void => { t.data[i * 4] = (x - cam[0]) * k; t.data[i * 4 + 1] = (z - cam[2]) * k; t.data[i * 4 + 2] = -(y - cam[1]) * k; t.data[i * 4 + 3] = a; };
@@ -495,6 +556,10 @@ export class Stage {
         // A moon's orbit shows only near its planet; a planet's fades when the camera is right beside the planet.
         const near = b.kind === 'moon' ? 1 - smooth(20, 60, this.dist / reach) : smooth(0.0004, 0.02, this.dist / reach) * (0.35 + 0.65 * smooth(0.02, 0.4, this.dist / reach));
         t.show(n, near * 0.75, f, this.width * this.dpr);
+        // Too fast to follow: the planet itself is spread over the way it goes in a tenth of a second.
+        const fast = s.smears.get(b.id); if (!fast || fast.part < 0.08) continue; const ring = get(`ring ${b.id}`, b.color); ring.mesh.renderOrder = 6;
+        const m = this.ellipse(b, about, s, ring, write, fast.part), size = Math.min(5, 2 * (drawn.get(b.id)! / Math.max(1e-30, spots.get(b.id)!.pos.length())) / f.pixel / this.dpr);
+        ring.show(m, near * (1 - this.riding(b, s, spots.get(b.id)!.dist)) * smooth(0.08, 0.3, fast.part), f, this.width * this.dpr, Math.max(1.6, size * 0.62));
       }
     } else {
       const N = History.N; const H = this.history; const ref = !this.focus ? undefined : star && H.of(this.focus) && s.bodies.some((b) => b.id === this.focus) ? this.focus : star?.id; const r = ref ? H.of(ref) : undefined; const now = s.bodies.find((b) => b.id === ref);
@@ -565,7 +630,7 @@ export class Stage {
     const m = all.reduce((q, o) => q + o.m, 0), mid = (q: 'pos' | 'vel'): V3 => [0, 1, 2].map((i) => all.reduce((t, o) => t + o[q][i] * o.m, 0) / m) as V3;
     return { ...star, m, pos: mid('pos'), vel: mid('vel') };
   }
-  private ellipse(b: Body, about: Body, s: Scene, t: Trail, write: (t: Trail, i: number, x: number, y: number, z: number, a: number) => void): number {
+  private ellipse(b: Body, about: Body, s: Scene, t: Trail, write: (t: Trail, i: number, x: number, y: number, z: number, a: number) => void, part = 0): number {
     const mu = GM * s.gravity * (about.m + b.m); const r = [0, 1, 2].map((i) => b.pos[i] - about.pos[i]); const v = [0, 1, 2].map((i) => b.vel[i] - about.vel[i]);
     const R = Math.hypot(...r); const v2 = v[0] ** 2 + v[1] ** 2 + v[2] ** 2; const a = 1 / (2 / R - v2 / mu); if (!(a > 0) || !Number.isFinite(a) || a > 1e5) return 0;
     const h = [r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0]]; const rv = r[0] * v[0] + r[1] * v[1] + r[2] * v[2];
@@ -575,6 +640,10 @@ export class Stage {
     const n = 256;
     for (let i = 0; i <= n; i++) {
       const E = E0 - (i / n) * Math.PI * 2; const x = a * (Math.cos(E) - e), y = a * w * Math.sin(E); const tail = Math.pow(1 - i / n, 1.7) * 0.85 + 0.1;
+      if (part) { // as bright as the time it spends there: it is slowest, and the ring brightest, where it is farthest out
+        const back = i / n + (e * (Math.sin(E) - Math.sin(E0))) / (2 * Math.PI), here = part >= 1 ? 1 : 1 - smooth(part * 0.82, part, back);
+        write(t, i, about.pos[0] + x * p[0] + y * q[0], about.pos[1] + x * p[1] + y * q[1], about.pos[2] + x * p[2] + y * q[2], here * (1 - e * Math.cos(E))); continue;
+      }
       write(t, i, about.pos[0] + x * p[0] + y * q[0], about.pos[1] + x * p[1] + y * q[1], about.pos[2] + x * p[2] + y * q[2], tail + (0.5 - tail) * s.blur);
     }
     return n + 1;
@@ -598,10 +667,10 @@ export class Stage {
       const x = (v.x * 0.5 + 0.5) * this.width, y = (0.5 - v.y * 0.5) * this.height;
       const on = front && x > -20 && x < this.width + 20 && y > -20 && y < this.height + 20;
       let show = on && ang < this.height * 0.12; // a body that fills the picture needs no name on it
-      if (b.kind === 'moon' || b.kind === 'planet') show = show && this.planets.get(b.id)?.group.visible === true;
+      if (b.kind === 'moon' || b.kind === 'planet') show = show && (this.planets.get(b.id)?.group.visible === true || this.trails.get(`ring ${b.id}`)?.mesh.visible === true);
       if (b.kind === 'moon') show = show && this.dist < 0.2;
       const hidden = on && hideUniform.value.some((h) => { if (h.w <= 0) return false; const d = spot.pos.clone().normalize(); const c = new THREE.Vector3(h.x, h.y, h.z); const al = c.dot(d); return al > 0 && spot.pos.length() > al * 1.0001 && c.distanceTo(d.multiplyScalar(al)) < h.w && c.distanceTo(spot.pos) > h.w * 0.5; });
-      if (hidden) show = false;
+      if (hidden || (this.cast && !this.cast.has(b.id))) show = false;
       if (this.big && x + ang < 150 && y > 150 && !ring) show = false; // the list of names is there
       if (s.note?.id === b.id && on) show = true;
       if (y < (this.width <= 720 ? 128 : 112) && x < (this.width <= 720 ? this.width * 0.72 : 440) && b.id !== this.focus && !ring) show = false; // the heading is there
@@ -615,7 +684,7 @@ export class Stage {
       if (show) el.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px)`;
     }
     for (const [id, el] of this.labels) if (!s.bodies.some((b) => b.id === id)) { el.remove(); this.labels.delete(id); }
-    this.screen.push(...this.outside.draw(this.camAt, this.dist, f, this.camera, this.width, this.height, used));
+    this.screen.push(...this.outside.draw(this.camAt, this.dist, f, this.camera, this.width, this.height, used, !!this.cast));
   }
 }
 

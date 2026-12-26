@@ -38,7 +38,7 @@ lab.reset()
 | What | Command | Needs |
 | --- | --- | --- |
 | Types | `pnpm check` and `pnpm check:mcp` | Node |
-| Unit tests | `pnpm test` (315 tests, one to four minutes) | Node |
+| Unit tests | `pnpm test` (357 tests, one to four minutes) | Node |
 | One file of them | `node --test tests/star.test.mjs` | Node |
 | The real page | `node tests/check-app.mjs` (a few minutes) | Chrome, and `pnpm dev` running |
 | Gravity, a second way | `node tests/check-world.mjs` (about five minutes) | Node |

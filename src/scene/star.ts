@@ -442,7 +442,7 @@ void main(){
     float t = max((da * oa - od) / den, 0.);
     vec3 p = o + d * t; float s = dot(p, a), ax = abs(s), dp = length(p - a * s);
     float wd = .22 + ax * .06 + pxo * .7;
-    float I = exp(-dp * dp / (wd * wd)) * exp(-ax / (uEdge * .2)) * smoothstep(.7, 1.6, ax) / sqrt(den + .03) * (.3 / (.3 + ax * .02));
+    float I = 1.7 * exp(-dp * dp / (wd * wd)) * exp(-ax / (uEdge * .32)) * smoothstep(.7, 1.6, ax) / sqrt(den + .03) * (.3 / (.3 + ax * .02));
     // when a beam points at us the whole point flashes
     float at = pow(abs(dot(a, normalize(o))), 90.);
     glow += vec3(.5, .7, 1.) * uI0 * uBeam.w * (I * .2 + at * 1.2 * pow(1. + h * h / 4., -1.3)) * (1. - smoothstep(uEdge * .7, uEdge, b)) * dither;
@@ -562,7 +562,7 @@ export class StarView {
     if (!this.look) this.look = want;
     else { const k = 1 - Math.exp(-dt * 5); const L = this.look as unknown as Record<string, number>; const W = want as unknown as Record<string, number>; for (const key in W) L[key] += (W[key] - L[key]) * k; }
     const L = this.look; const u = this.mat.uniforms; const c = this.clock;
-    c.slow += dt / 60 / Math.sqrt(L.pace); c.wind += (dt / mix(11, 3.2, L.hot)); c.pulse += dt / 9; c.beam += dt * 2.3;
+    c.slow += dt / 60 / Math.sqrt(L.pace); c.wind += (dt / mix(11, 3.2, L.hot)); c.pulse += dt / 9; c.beam += dt * 6.2832; // once a second: real young ones turn 10 to 30 times, which would only flicker, and quick flicker can harm
     u.uTime.value = f.time % 3600;
 
     // breathing of a dying giant: bigger and cooler, then smaller and hotter
@@ -628,7 +628,7 @@ export class StarView {
       ak[i].set(grown, S.turn, flare > 0.003 ? flare : 0, erupt);
     }
 
-    // beams of a neutron star: the magnetic axis leans 50 degrees and turns with the star (slowed down so that the eye can follow)
+    // beams of a neutron star: the magnetic axis leans 50 degrees and turns with the star (slowed down to once a second)
     if (L.beam > 0.01) {
       const a = new THREE.Vector3(Math.sin(0.87), Math.cos(0.87), 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.beam).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), AXIS));
       (u.uBeam.value as THREE.Vector4).set(a.x, a.y, a.z, L.beam * mix(0.2, 1, small));

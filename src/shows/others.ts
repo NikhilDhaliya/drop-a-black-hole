@@ -10,7 +10,7 @@ import type { Skies } from '../physics/others';
 import { GalaxyView, galaxyAxes } from '../scene/galaxy';
 import { Tag } from '../scene/tag';
 import { fit, upright } from '../screen';
-import type { Show, ShowRun, ShowStage, ShowView } from './show';
+import { filmed, type Show, type ShowRun, type ShowStage, type ShowView } from './show';
 
 const { min, max, exp, log, log1p, PI, cos, sin, sqrt, abs } = Math;
 const clamp = (x: number, a = 0, b = 1): number => min(b, max(a, x));
@@ -94,7 +94,7 @@ class OthersRun implements ShowRun {
     // The disc lies flat in the show; the sky and the galaxy are where they are. So the camera turns with the disc, and the stars behind it stay true.
     v.camera.quaternion.premultiply(this.turn); if (low()) v.camera.rotateY(Math.atan(0.17 * innerWidth * px * f.dpr)); v.camera.updateMatrixWorld(); this.group.position.set(0, 0, 0); this.group.scale.setScalar(1); this.root.scale.setScalar(k); this.root.quaternion.copy(this.turn);
     const world = (p: THREE.Vector3): THREE.Vector3 => p.clone().sub(v.eye).multiplyScalar(k).applyQuaternion(this.turn), centre = world(new THREE.Vector3()); this.root.position.copy(centre);
-    const out = over(0.8, 4.2, v.dist), wide = over(6, 40, v.dist), g = this.galaxy; g.eye.x = (1 - 0.62 * over(0.7, 6, v.dist) + 0.1 * over(25, 90, v.dist)) * (1 - 0.3 * over(0.7, 3, v.dist) * (1 - over(14, 50, v.dist))) * 0.95; g.fine = this.fine * (v.dist > 2.5 && v.dist < 48 ? 0.8 : 1) * (q.mean * q.share > 1000 ? 0.74 : 1) /* under many lights and rings nobody sees the finest grain of the clouds */; g.update(centre, k * K, out, f);
+    const out = over(2, 9, v.dist) /* from close by the clouds have no finer detail */, wide = over(6, 40, v.dist), g = this.galaxy, film = filmed(), quiet = film ? 0.3 + 0.7 * smooth(0.27, 0.33, at) : 1; /* a film speaks first of who sends, then of calls whose senders are gone */ g.eye.x = (1 - 0.62 * over(0.7, 6, v.dist) + 0.1 * over(25, 90, v.dist)) * (1 - 0.3 * over(0.7, 3, v.dist) * (1 - over(14, 50, v.dist))) * 0.95; g.fine = this.fine * (v.dist > 2.5 && v.dist < 48 ? 0.8 : 1) * (q.mean * q.share > 1000 ? 0.74 : 1) /* under many lights and rings nobody sees the finest grain of the clouds */; g.update(centre, k * K, out, f);
     // Lights
     const lp = this.lights.geometry.getAttribute('position') as THREE.BufferAttribute, la = this.lights.geometry.getAttribute('aA') as THREE.BufferAttribute, soft = clamp(L * 0.3, 60, 1100), cap = la.count, rp = this.calls.geometry.getAttribute('aC') as THREE.InstancedBufferAttribute, rr = this.calls.geometry.getAttribute('aR') as THREE.InstancedBufferAttribute; let n = 0, m = 0;
     const far = over(1.5, 8, v.dist), others = 1 - 0.5 * smooth(NEXT, NEXT + 0.12, at), size = Math.log10(max(1, q.mean)), many = (1 - 0.62 * smooth(1.6, 3.6, size)) * (1 - smooth(4.6, 6.4, size));
@@ -108,7 +108,7 @@ class OthersRun implements ShowRun {
     }
     const wideMost = band(calls), call = (x: number, y: number, z: number, ro: number, ri: number, reach: number, mine: boolean, warm: number): void => {
       const r = ro * K, cut = r - ri * K > wideMost; if (cut && r - wideMost > reach * K) return; const o = m * 4, i = m++ * 3; C[i] = x * K; C[i + 1] = z * K; C[i + 2] = -y * K;
-      R[o] = cut ? wideMost - r : ri * K; R[o + 1] = r; R[o + 2] = (0.34 + 0.66 * exp(-r / (mine ? 60 : 16))) * (mine ? 1.7 : many * far * others) * smooth(0, 0.25, r) * (1 - smooth(reach * K * 0.86, reach * K, ri * K)); R[o + 3] = warm;
+      R[o] = cut ? wideMost - r : ri * K; R[o + 1] = r; R[o + 2] = (0.34 + 0.66 * exp(-r / (mine ? 60 : 16))) * (mine ? 1.7 : many * far * others * (ri > 0 ? quiet : 1)) * smooth(0, 0.25, r) * (1 - smooth(reach * K * 0.86, reach * K, ri * K)); R[o + 3] = warm;
     };
     for (let c = 0; c < calls; c++) { const o = live[c], past = t - flock[o + 4]; call(flock[o], flock[o + 1], flock[o + 2], t - flock[o + 3], max(0, past), flock[o + 6], false, past < 0 ? 1 : max(0, 1 - past / 9000) * 0.9 + 0.1); }
     if (t > q.ours.from) call(q.ours.x, q.ours.y, q.ours.z, t - q.ours.from, max(0, t - q.ours.to), q.ours.far, true, 1);
@@ -118,16 +118,16 @@ class OthersRun implements ShowRun {
     // Two who can talk, and one call that is being told about
     const tp = this.threads.geometry.getAttribute('position') as THREE.BufferAttribute, tc = this.threads.geometry.getAttribute('color') as THREE.BufferAttribute; let j = 0; const line = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Color, sa: number, sb: number): void => { if (j > tp.count - 2) return; sa *= far; sb *= far; tp.setXYZ(j, a.x, a.y, a.z); tc.setXYZ(j++, c.r * sa, c.g * sa, c.b * sa); tp.setXYZ(j, b.x, b.y, b.z); tc.setXYZ(j++, c.r * sb, c.g * sb, c.b * sb); };
     for (const h of q.pairs) { const end = min(h.of.to, h.by.to), a = smooth(h.answered - 1, h.answered + 1500, t) * (1 - smooth(end, end + 1500, t)) * 0.5 * exp(-h.apart / 30_000); if (a > 0.004) line(at3(h.of), at3(h.by), WARM, a, a); }
-    let telling: THREE.Vector3 | null = null, from: THREE.Vector3 | null = null, told = 0, gone = false; for (const e of q.told) { if (!e.heard || at < e.at || at > e.at + 0.05) continue; const a = smooth(e.at, e.at + 0.006, at) * (1 - smooth(e.at + 0.036, e.at + 0.05, at)); if (a <= told) continue; told = a; telling = at3(e.heard.by); from = at3(e.heard.of); gone = !e.heard.still; }
+    let telling: THREE.Vector3 | null = null, from: THREE.Vector3 | null = null, told = 0, gone = false; for (const e of q.told) { if (!e.heard || at < e.at || at > e.at + (film ? 0.09 : 0.05)) continue; const a = smooth(e.at, e.at + 0.006, at) * (1 - smooth(e.at + (film ? 0.076 : 0.036), e.at + (film ? 0.09 : 0.05), at)); if (a <= told) continue; told = a; telling = at3(e.heard.by); from = at3(e.heard.of); gone = !e.heard.still; }
     if (telling && from) line(from, telling, gone ? COOL : WARM, told * 0.45, told * 0.9);
     this.threads.geometry.setDrawRange(0, j); for (const a of [tp, tc]) { a.clearUpdateRanges(); a.addUpdateRange(0, j * 3); a.needsUpdate = true; } this.threads.visible = j > 0 && far > 0.01;
     // Our own place and our own call
     const y = at < TODAY ? 0 : ourYears(at), r = y * K, su = this.sun.material.uniforms; su.uDpr.value = f.dpr; su.uSize.value = 11 + 5 * (1 - wide) + 9 * lots * wide /* it has to stand out from many lights */; su.uDark.value = 0.5 + 0.45 * lots * wide; su.uGain.value = 1 + 0.5 * lots * wide; (this.sun.geometry.getAttribute('aA') as THREE.BufferAttribute).setX(0, y > 0 && t < q.ours.to ? 1 : 0.55); (this.sun.geometry.getAttribute('aA') as THREE.BufferAttribute).needsUpdate = true;
-    const close = 1 - over(3, 14, v.dist); this.ball.visible = r > 0 && close > 0.01; this.ball.scale.setScalar(max(r, 1e-6)); this.ball.material.uniforms.uShow.value = close * (1 - smooth(1.2, 5, r)); const nu = this.near.material.uniforms; nu.uShow.value = 1 - over(0.7, 2.6, v.dist); nu.uR.value = max(1e-6, r); nu.uDpr.value = f.dpr; this.near.visible = nu.uShow.value > 0.01;
+    const close = 1 - over(3, 14, v.dist); this.ball.visible = r > 0 && close > 0.01; this.ball.scale.setScalar(max(r, 1e-6)); this.ball.material.uniforms.uShow.value = close * (1 - smooth(1.2, 5, r)); const nu = this.near.material.uniforms; nu.uShow.value = 1 - over(0.9, 3.2, v.dist); nu.uR.value = max(1e-6, r); nu.uDpr.value = f.dpr; this.near.visible = nu.uShow.value > 0.01;
     // Names
-    const eye = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(v.camera.quaternion), spots: THREE.Vector3[] = [], put = (tag: Tag, text: string, p: THREE.Vector3, lift: number, o: number): void => { const w = world(p), d = w.length(), s = w.clone().project(v.camera), H = f.height / f.dpr, W = H * v.camera.aspect, X = s.x * W / 2, Y = s.y * H / 2; const free = s.z < 1 && !written(X + W / 2, H / 2 - Y, W, H) && !spots.some((c) => abs(c.y - Y) < 20 && abs(c.x - X) < 150) && X + W / 2 > 8 && W / 2 - X > 60; if (o > 0.02 && free) spots.push(new THREE.Vector3(X, Y, 0)); tag.put(text, w.addScaledVector(up, lift * px * f.dpr * d), eye, px * f.dpr, free ? o : 0); };
+    const eye = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(v.camera.quaternion), spots: THREE.Vector3[] = [], put = (tag: Tag, text: string, p: THREE.Vector3, lift: number, o: number): void => { const w = world(p), d = w.length(), s = w.clone().project(v.camera), H = f.height / f.dpr, W = H * v.camera.aspect, X = s.x * W / 2, Y = s.y * H / 2; const free = s.z < 1 && (film ? H / 2 - Y < H * 0.8 : !written(X + W / 2, H / 2 - Y, W, H)) && !spots.some((c) => abs(c.y - Y) < 20 && abs(c.x - X) < 150) && X + W / 2 > 8 && W / 2 - X > 60; if (o > 0.02 && free) spots.push(new THREE.Vector3(X, Y, 0)); tag.put(text, w.addScaledVector(up, lift * px * f.dpr * d), eye, px * f.dpr, free ? o : 0); };
     put(this.tags[0], y > 0 && r > 0.3 && wide > 0.5 ? 'Our call began here' : 'The Sun', HOME, r > 0 && close > 0.5 ? -16 : 0, 1);
-    put(this.tags[1], 'Heard here', telling ?? HOME, 0, telling ? told * wide : 0); put(this.tags[2], gone ? 'Nobody here any more' : from && from.distanceTo(HOME) < 1e-6 ? '' : 'The sender', from ?? HOME, 0, from ? told * wide * 0.9 : 0);
+    const tell = film && (at < NEXT + 0.14 || at > 0.92) ? 0 : told * wide; put(this.tags[1], 'Heard here', telling ?? HOME, 0, telling ? tell : 0); put(this.tags[2], gone ? 'Nobody here any more' : from && from.distanceTo(HOME) < 1e-6 ? '' : 'The sender', from ?? HOME, 0, from && !film ? tell * 0.9 : 0);
   }
 
   words(at: number): ReturnType<ShowRun['words']> { const near = at >= TODAY && at < NEXT; return { clock: clockAt(this.q, at), now: nowAt(this.q, at), sure: near ? 'measured' : 'unknown', basis: near ? SAID.near : at >= NEXT ? SAID.next : SAID.play(this.q), facts: factsAt(this.q, at) }; }
@@ -137,7 +137,7 @@ class OthersRun implements ShowRun {
     // Whoever comes close, by hand or with the show, comes close to the Sun.
     const home = 1 - over(24, 122, this.dist); return { dist, min: 0.06, max: 260, yaw: -1.35 + 0.5 * at, pitch: (upright() ? 0.78 - 0.5 * w : 0.5 - 0.26 * w) + 1.1 * w * (1 - w) /* on the way it looks down, so that the bright middle does not stand behind the words */, target: [HOME.x * home, HOME.y * home, HOME.z * home] };
   }
-  sky(): number { return 0.25 + 0.6 * (1 - over(0.8, 4.2, this.dist)); }
+  sky(): number { return 0.25 + 0.6 * (1 - over(2, 9, this.dist)); }
   /** Where nothing at all happens, time on the bar runs faster. */
   hurry(at: number): number { return quietAt(this.q, at) ? 2.4 : 1; }
   dispose(): void { this.galaxy.dispose(); for (const t of this.tags) t.dispose(); for (const o of [this.calls, this.lights, this.threads, this.ball, this.near, this.sun, this.sea]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } this.group.removeFromParent(); }

@@ -8,7 +8,7 @@ import type { Params } from '../physics/experiments';
 import { STARS_GLSL } from '../physics/collide';
 import type { Options } from '../physics/collide';
 import type { Fact, Frame } from '../types';
-import type { Show, ShowRun, ShowStage, ShowView } from './show';
+import { filmed, type Show, type ShowRun, type ShowStage, type ShowView } from './show';
 import type { Answer, Ask, Meeting } from './collide-worker';
 
 const { min, max, exp, abs, floor, ceil, hypot, tan, PI } = Math;
@@ -24,7 +24,7 @@ const stepF = (n: number): string => `precision highp float; precision highp int
 layout(location = 0) out vec4 oPos; layout(location = 1) out vec4 oVel; ${PULL}
 void main(){ ivec2 c = ivec2(gl_FragCoord.xy); vec4 p = texelFetch(uPos, c, 0), v = texelFetch(uVel, c, 0); int home = int(p.w + .5); if (uKick > 0.) v.xyz += starPull(p.xyz, home, uRow) * uKick;
   for (int i = 1; i <= uSteps; i++) { p.xyz += v.xyz; v.xyz += starPull(p.xyz, home, uRow + i); } oPos = p; oVel = v; }`;
-const STAR_V = `uniform highp sampler2D uPos, uVel; uniform float uPart, uK, uPixel, uGain; uniform vec3 uMid[4], uE1[4], uE2[4]; uniform vec4 uArm[4]; uniform vec2 uHome[4]; attribute float aKind; varying vec3 vC; varying float vSoft;
+const STAR_V = `uniform highp sampler2D uPos, uVel; uniform float uPart, uK, uPixel, uGain, uThird; uniform vec3 uMid[4], uE1[4], uE2[4]; uniform vec4 uArm[4]; uniform vec2 uHome[4]; attribute float aKind; varying vec3 vC; varying float vSoft;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){ ivec2 c = ivec2(position.xy); vec4 p = texelFetch(uPos, c, 0), v = texelFetch(uVel, c, 0); vec3 q = p.xyz + v.xyz * uPart; int g = int(p.w + .5); vec4 m = modelViewMatrix * vec4(q, 1.); gl_Position = projectionMatrix * m;
   float near = -m.z / uK, luck = h(position.xy), mixed = uHome[g].y; vec3 d = q - uMid[g]; float core = 1e3; for (int i = 0; i < 4; i++) { vec3 e = q - uMid[i]; if (uHome[i].x > 0.) core = min(core, length(e)); } float x = dot(d, uE1[g]), y = dot(d, uE2[g]), R = sqrt(x * x + y * y) + 1e-3;
@@ -34,11 +34,14 @@ void main(){ ivec2 c = ivec2(position.xy); vec4 p = texelFetch(uPos, c, 0), v = 
   float soft = step(luck, .075); float wide = mix(.13 + .19 * fract(luck * 77.), 3.4, soft), px = wide / max(near, .01) / uPixel, least = 1.3; vSoft = soft;
   float fade = min(1., px * px / (least * least)); gl_PointSize = clamp(px, least, 54.);
   float light = uHome[g].x * v.w * arm * mix(.05, 1., smoothstep(0., 11., core)) * mix(1.9, .17 * (1. - smoothstep(4., 48., core)), soft) * (young > .5 ? 1.25 : 1.) * (.35 + 1.3 * fract(luck * 41.));
-  vC = col * light * fade * uGain * smoothstep(.5, 6., near); if (vC.r + vC.g + vC.b < 2e-5) gl_Position = vec4(2., 2., 2., 1.); }`;
+  vC = col * light * fade * uGain * smoothstep(.5, 6., near); if (g >= 2) vC *= uThird; if (vC.r + vC.g + vC.b < 2e-5) gl_Position = vec4(2., 2., 2., 1.); }`;
 const STAR_F = `varying vec3 vC; varying float vSoft; void main(){ float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vC * exp(-r * r * mix(3.2, 4.2, vSoft)) * smoothstep(1., .75, r), 1.); }`;
 const RING_V = `uniform float uDpr; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = 30. * uDpr; }`;
 const RING_F = `uniform float uShow, uDpr; void main(){ float r = length(gl_PointCoord - .5) * 30.; float ring = smoothstep(1.3, .4, abs(r - 10.)); float dot = smoothstep(2.2, 1., r); gl_FragColor = vec4(vec3(1., .93, .72) * (ring * .8 + dot) * uShow, 1.); }`;
 
+// Far behind the Whirlpool: small faint galaxies, as on every long photograph of it. Their places are made up.
+const FAR_V = `attribute vec4 aLook; uniform float uDpr, uZoom; varying vec4 vL; void main(){ vL = aLook; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = aLook.x * uDpr * uZoom * 2.4; }`;
+const FAR_F = `varying vec4 vL; void main(){ vec2 q = (gl_PointCoord - .5) * 2.; float c = cos(vL.y), s = sin(vL.y); q = vec2(c * q.x + s * q.y, (c * q.y - s * q.x) / vL.z); float r = length(q); gl_FragColor = vec4(mix(vec3(.62, .70, 1.), vec3(1., .74, .50), vL.w) * (.17 * exp(-r * 3.4) + .10 * exp(-r * r * 60.)) * smoothstep(1., .6, r), 1.); }`;
 /** The arms of today's spirals, from maps: how many, how tightly wound (degrees), how fast the wave turns (km/s in each kpc), how strong. Our own: Reid et al. 2019, Bland-Hawthorn and Gerhard 2016. */
 const ARMS: Record<string, [number, number, number, number]> = { 'Milky Way': [4, 11, 28, 1], Andromeda: [2, 8, 20, 0.8], 'Triangulum (M33)': [2, 30, 25, 0.7] };
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -52,7 +55,7 @@ export class MeetingRun implements ShowRun {
   private readonly tags = [new Tag('#e8ecf5', true), new Tag('#e8ecf5', true)]; private readonly here = new Tag('#e8ecf5');
   readonly group = new THREE.Group(); seconds = 75; stages: ShowStage[] = []; title?: string; bloom = 0.3;
   private m!: Meeting; private readonly side: number; private readonly worker: Worker; private ticket = 0; private waiting: { go: () => void; no: (e: Error) => void } | null = null; private key = ''; private fate: Fact | null = null;
-  private readonly inner = new THREE.Group(); private readonly dots: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>; private readonly ring: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly inner = new THREE.Group(); private readonly dots: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>; private readonly ring: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>; private readonly behindAll: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private orbit: THREE.DataTexture | null = null; private begin: THREE.DataTexture[] = []; private fresh = false; private shown = 0;
   private readonly flat = new THREE.Scene(); private readonly lens = new THREE.OrthographicCamera(); private sheet: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> | null = null;
   private kept: Kept[] = []; private pairs: THREE.WebGLRenderTarget[] = []; private front!: Kept; private current: Kept | null = null; private flip = [0, 0]; private every = 100; private pace = 40;
@@ -63,9 +66,12 @@ export class MeetingRun implements ShowRun {
     this.side = !this.card ? 100 : big ? 264 : 160; const S = this.side, at = new Float32Array(S * S * 3); for (let i = 0; i < S * S; i++) { at[3 * i] = i % S; at[3 * i + 1] = floor(i / S); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(S * S), 1));
     const four = <T>(f: () => T): T[] => [f(), f(), f(), f()]; const glow = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
-    this.dots = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: STAR_V, fragmentShader: STAR_F, ...glow, uniforms: { uPos: { value: null }, uVel: { value: null }, uPart: { value: 0 }, uK: { value: 1 }, uPixel: { value: 1 }, uGain: { value: 1 }, uMid: { value: four(() => new THREE.Vector3()) }, uE1: { value: four(() => new THREE.Vector3(1, 0, 0)) }, uE2: { value: four(() => new THREE.Vector3(0, 1, 0)) }, uArm: { value: four(() => new THREE.Vector4()) }, uHome: { value: four(() => new THREE.Vector2()) } } }));
+    this.dots = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: STAR_V, fragmentShader: STAR_F, ...glow, uniforms: { uPos: { value: null }, uVel: { value: null }, uPart: { value: 0 }, uK: { value: 1 }, uPixel: { value: 1 }, uGain: { value: 1 }, uThird: { value: 1 }, uMid: { value: four(() => new THREE.Vector3()) }, uE1: { value: four(() => new THREE.Vector3(1, 0, 0)) }, uE2: { value: four(() => new THREE.Vector3(0, 1, 0)) }, uArm: { value: four(() => new THREE.Vector4()) }, uHome: { value: four(() => new THREE.Vector2()) } } }));
     this.dots.frustumCulled = false; this.dots.visible = false; this.inner.add(this.dots);
     this.ring = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3)), new THREE.ShaderMaterial({ vertexShader: RING_V, fragmentShader: RING_F, ...glow, uniforms: { uShow: { value: 0 }, uDpr: { value: 1 } } }));
+    const many = 520, fp = new Float32Array(many * 3), fl = new Float32Array(many * 4); let seed = 11; const chance = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < many; i++) { const z = 2 * chance() - 1, w = 2 * PI * chance(), r = Math.sqrt(1 - z * z) * 6000; fp.set([r * Math.cos(w), z * 6000, r * Math.sin(w)], 3 * i); fl.set([4 + 15 * chance() ** 4, PI * chance(), 0.28 + 0.7 * chance(), chance()], 4 * i); }
+    this.behindAll = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(fp, 3)).setAttribute('aLook', new THREE.BufferAttribute(fl, 4)), new THREE.ShaderMaterial({ vertexShader: FAR_V, fragmentShader: FAR_F, ...glow, uniforms: { uDpr: { value: 1 }, uZoom: { value: 1 } } })); this.behindAll.frustumCulled = false; this.behindAll.renderOrder = -1; this.behindAll.visible = false; this.inner.add(this.behindAll);
     this.ring.frustumCulled = false; this.ring.renderOrder = 2; this.inner.add(this.ring); this.group.add(this.inner); for (const T of [...this.tags, this.here]) this.group.add(T.sprite);
     this.worker = new Worker(new URL('./collide-worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e: MessageEvent<Answer>): void => {
@@ -131,11 +137,11 @@ export class MeetingRun implements ShowRun {
   private middle(k: number, t: number): V { const m = this.m, x = clamp((t - m.start) * 1000, 0, m.rows - 1.001), r = floor(x), s = x - r, o = (r * m.n + k) * ROW, q = o + m.n * ROW, P = m.orbit; return [P[o] * (1 - s) + P[q] * s, P[o + 1] * (1 - s) + P[q + 1] * s, P[o + 2] * (1 - s) + P[q + 2] * s]; }
 
   update(at: number, dt: number, f: Frame, v: ShowView): void {
-    const m = this.m, u = this.dots.material.uniforms, x = max(0, (this.when(at) - m.start) * 1000), want = min(m.rows - 1, floor(x)); const row = this.card ? this.stars(v.renderer, want, dt) : this.byWorker(at, want);
+    const m = this.m, u = this.dots.material.uniforms, x = max(0, (this.when(at) - m.start) * 1000), want = min(m.rows - 1, floor(x)); const row = this.card ? this.stars(v.renderer, want, dt) : this.byWorker(at, want), led = m.local && filmed();
     // If the stars are still being worked out, show how far they are: the picture then runs after the hand.
     if (row < want) { let i = 0; const t = m.start + row / 1000; while (i < MOMENTS && m.t[i + 1] < t) i++; this.shown = i / MOMENTS; } else this.shown = at;
     const t = m.start + (row < want ? row : x) / 1000, from = this.card ? this.current!.rt.textures : this.begin; u.uPos.value = from[0]; u.uVel.value = from[1]; u.uPart.value = row < want || !this.card ? 0 : min(1, x - row);
-    this.zoom = smooth(0.62, 0.22, v.dist / (this.base || this.away(this.shown))); u.uK.value = v.k; u.uPixel.value = f.pixel; u.uGain.value = (1 + 1.6 * smooth(200, 1300, v.dist)) * (264 / this.side) ** 1.2;
+    this.zoom = smooth(0.62, 0.22, v.dist / (this.base || this.away(this.shown))); u.uK.value = v.k; u.uPixel.value = f.pixel; u.uThird.value = led ? 0 : 1; /* the small third galaxy, of which a film does not speak */ u.uGain.value = (1 + 1.6 * smooth(200, 1300, v.dist)) * (264 / this.side) ** 1.2 * (m.flat ? 0.42 : led ? 1 + 0.5 * smooth(0.36, 0.44, at) * (1 - smooth(0.55, 0.75, at)) /* so that a film shows the thin tails */ : 1) /* the Whirlpool's stars lie so close that its middle would be one white plate, without arms */;
     const [i, s] = this.place(this.shown), P = m.orbit, all = m.mass.reduce((a, b) => max(a, b), 0);
     for (let k = m.n; k < 4; k++) (u.uHome.value as THREE.Vector2[])[k].set(0, 0);
     for (let k = 0; k < m.n; k++) {
@@ -143,10 +149,15 @@ export class MeetingRun implements ShowRun {
       (u.uMid.value as THREE.Vector3[])[k].set(...this.middle(k, t)); (u.uE1.value as THREE.Vector3[])[k].set(...e1); (u.uE2.value as THREE.Vector3[])[k].set(...e2); (u.uHome.value as THREE.Vector2[])[k].set(0.16 * (m.mass[k] / all) ** 0.6, mix);
       if (arm) (u.uArm.value as THREE.Vector4[])[k].set(arm[0], 1 / tan((arm[1] * PI) / 180), ((arm[2] * (t - m.start) * 1000) / 977.7922) % (2 * PI), arm[3] * (1 - smooth(0.02, 0.35, mix))); else (u.uArm.value as THREE.Vector4[])[k].set(0, 0, 0, 0);
     }
-    // names, as long as they are two things and stand apart
-    const right = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw)); this.tags.forEach((T, k) => { const c = this.middle(k, t), d = m.apart[i] * (1 - s) + m.apart[i + 1] * s; T.put(m.names[k].replace(/^the /, 'The '), new THREE.Vector3(c[0], c[2], -c[1]).addScaledVector(right, 26), v.eye, f.pixel * f.dpr, m.local ? 0.9 * smooth(90, 170, d) * (k ? 1 : smooth(150, 260, v.dist)) : 0); });
+    // Names, as long as they are two things and stand apart, to the right of each and never over the edge of the picture. A film names our galaxy only when the two have met.
+    const px = f.pixel * f.dpr, wide = f.height / f.dpr * v.camera.aspect, /* how far right of its galaxy a name stands: less at the right edge of the picture, so that it is not cut */ off = (p: THREE.Vector3, want: number, long: number): number => { const X = p.clone().sub(v.eye).multiplyScalar(v.k).project(v.camera).x; return min(want, max(4, wide * (1 - X) / 2 - long) * p.distanceTo(v.eye) * px); };
+    const right = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw)), sized = v.dist * tan((v.camera.fov * PI) / 360) / tan(((v.camera.aspect < 0.8 ? 58 : 42) * PI) / 360) /* as far as it looks: a long lens brings nearer */;
+    const S = [0, 1, 2].map((d) => m.sun[i * 3 + d] * (1 - s) + m.sun[(i + 1) * 3 + d] * s) as V, sun = new THREE.Vector3(S[0], S[2], -S[1]);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(v.camera.quaternion), clash = (p: THREE.Vector3): number => { const e = p.distanceTo(v.eye) * px, D = p.clone().sub(sun); return led ? max(smooth(14, 24, abs(D.dot(up)) / e), smooth(60, 80, abs(D.dot(right)) / e)) : 1; }; // in a film a name gives way to the Sun's
+    this.tags.forEach((T, k) => { const c = this.middle(k, t), p = new THREE.Vector3(c[0], c[2], -c[1]), d = m.apart[i] * (1 - s) + m.apart[i + 1] * s; p.addScaledVector(right, off(p, max(26, 22 * px * p.distanceTo(v.eye)), 84)); T.put(m.names[k].replace(/^the /, 'The '), p, v.eye, px, !m.local ? 0 : led ? 0.9 * clash(p) * smooth(62, 100, d) * (k || this.shown > 0.36 ? 1 : 0) : 0.9 * smooth(90, 170, d) * (k ? 1 : smooth(150, 260, v.dist))); });
+    this.behindAll.visible = m.names[0].includes('Whirlpool'); this.behindAll.material.uniforms.uDpr.value = f.dpr;
     this.dots.visible = true; const show = m.local ? 1 - smooth(500, 900, v.dist) * 0.45 : 0; this.ring.visible = show > 0; this.ring.material.uniforms.uShow.value = show; this.ring.material.uniforms.uDpr.value = f.dpr;
-    const S = [0, 1, 2].map((d) => m.sun[i * 3 + d] * (1 - s) + m.sun[(i + 1) * 3 + d] * s) as V; this.here.put('The Sun', new THREE.Vector3(S[0], S[2], -S[1]).addScaledVector(right, 16 * f.pixel * f.dpr * v.dist), v.eye, f.pixel * f.dpr, show ? 0.85 * (1 - smooth(140, 260, v.dist)) : 0);
+    this.here.put('The Sun', sun.addScaledVector(right, 16 * px * v.dist), v.eye, px, show ? 0.85 * (1 - (led ? smooth(300, 450, sized) : smooth(140, 260, sized))) : 0);
     if (show) this.ring.position.set(...S);
   }
 
@@ -177,6 +188,9 @@ export class MeetingRun implements ShowRun {
   /** Zooming in leads to the first galaxy; that is our own. */
   camera(at: number): ReturnType<ShowRun['camera']> {
     const m = this.m, seen = min(at, this.shown || at), t = this.when(seen), a = this.middle(0, t), b = this.middle(1, t), w = 0.5 * (1 - this.zoom), c: V = [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]; const target: V = m.flat ? c : [c[0], c[2], -c[1]];
+    if (m.local && !m.flat && filmed()) { // a film stands where it wants: at first it looks at our galaxy, and at the middle of the two once they are near
+      const [i, s] = this.place(seen), d = m.apart[i] * (1 - s) + m.apart[i + 1] * s, to = seen > 0.345 ? 0.5 : 0.5 * smooth(320, 50, d); this.base = 400; return { dist: 60, min: 14, max: 3000, target: [a[0] + (b[0] - a[0]) * to, a[2] + (b[2] - a[2]) * to, -(a[1] + (b[1] - a[1]) * to)], yaw: 0, pitch: 0 };
+    }
     if (m.local && !m.flat) { // it begins close to our own galaxy, with the other one far behind it, and draws back until both fit
       const near = fit(62, 1.5), all = this.away(seen) * (upright() ? 1 : 1.12 + 0.16 * smooth(0.2, 0.34, at)), s = smooth(0.012, 0.085, at), dist = exp(Math.log(near) + (Math.log(max(all, near)) - Math.log(near)) * s), part = all > near ? (dist - near) / (all - near) : 1, side = upright() ? 0.14 + 0.2 * s : 0.36 + 0.44 * s;
       this.base = dist; return { dist, min: 14, max: 3000, target: [a[0] + (c[0] - a[0]) * part, a[2] + (c[2] - a[2]) * part, -(a[1] + (c[1] - a[1]) * part)], yaw: this.across(seen) + side, pitch: 0.3 + 0.55 * s };
@@ -186,7 +200,7 @@ export class MeetingRun implements ShowRun {
   sky(): number { return 0; }
   dispose(): void {
     for (const T of [...this.tags, this.here]) T.dispose(); this.ticket++; this.waiting?.go(); this.waiting = null; this.worker.terminate(); this.orbit?.dispose(); this.begin.forEach((t) => t.dispose()); [...this.pairs, ...this.kept.map((k) => k?.rt)].forEach((t) => t?.dispose());
-    this.sheet?.geometry.dispose(); this.sheet?.material.dispose(); this.dots.geometry.dispose(); this.dots.material.dispose(); this.ring.geometry.dispose(); this.ring.material.dispose(); this.group.removeFromParent();
+    this.sheet?.geometry.dispose(); this.sheet?.material.dispose(); this.dots.geometry.dispose(); this.dots.material.dispose(); this.ring.geometry.dispose(); this.ring.material.dispose(); this.behindAll.geometry.dispose(); this.behindAll.material.dispose(); this.group.removeFromParent();
   }
 }
 

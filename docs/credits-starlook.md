@@ -87,7 +87,11 @@ Planetary nebula
 - Real pictures looked at to judge (none was copied or stored): the Ring, Helix, Cat's Eye and Dumbbell nebulae from Hubble.
 
 A star that falls straight into a black hole
-- A weak, cool, red glow for some months, then nothing (Lovegrove and Woosley 2013, [arXiv:1303.5055](https://arxiv.org/abs/1303.5055));
+- Every star here that does this has already lost its hydrogen: about as wide as the Sun and very hot. For such a star the
+  sums give a flash of about a second, some hundred million Suns bright and mostly ultraviolet, then about a thousandth of a
+  Sun of gas at about 2,000 km/s that glows ten times fainter than the star did, for about a day. Then nothing is left to see
+  (Fernandez and others 2018, [arXiv:1710.01735](https://arxiv.org/abs/1710.01735), table 3 and section 5). The months of weak
+  red glow (Lovegrove and Woosley 2013, [arXiv:1303.5055](https://arxiv.org/abs/1303.5055)) belong to red supergiants;
   the one good candidate seen so far is N6946-BH1 (Adams et al. 2017, [arXiv:1609.01283](https://arxiv.org/abs/1609.01283)).
 
 ## Real or made up
@@ -99,7 +103,8 @@ A star that falls straight into a black hole
   few huge cells of a giant are about right; the Sun's real cells are far too small to see from a distance, so bigger ones
   are drawn in their place.
 - Made up: where each spot, arch, knot and thread sits. They are noise with the right sizes and shapes, not a map of any star.
-- Made up: the beams of a neutron star are drawn as visible light so that you can find it. Real ones are mostly radio waves.
+- Made up: the beams of a neutron star are drawn as visible light so that you can find it. Real ones are mostly radio waves. It turns once a second here; real young ones turn 10 to 30 times (the Crab pulsar 29.5, Vela 11.2), which would only flicker, and quick flicker can harm some people.
+- Until its light has broken through everywhere, the dying star is drawn as it was. Light needs time to cross it: the middle of the disc lights up first, the edge last.
 - Chosen for the eye: the Sun, red dwarfs and the cooling fireball are drawn more orange and red than their true
   temperature colour. The picture is squeezed to fit a screen, which washes colour out; the true colour of 5,772 K comes
   out as a cream disc. The middle of the disc keeps the true colour, the cooler parts are pushed redder.

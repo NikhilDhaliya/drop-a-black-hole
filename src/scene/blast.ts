@@ -1,6 +1,6 @@
 // What a dying star throws out: the first light and the fireball of a supernova, the cloud it leaves and the web of
-// threads that cloud turns into; the soft shell of a planetary nebula; the weak red glow of a star that fell straight
-// into a black hole. One quad, the gas added up along each line of sight through two blocks of noise (blast-noise.ts).
+// threads that cloud turns into; the soft shell of a planetary nebula; the flash and the faint, short glow of a star that
+// fell straight into a black hole. One quad, the gas added up along each line of sight through two blocks of noise (blast-noise.ts).
 // Everything is measured in blast radii (radius = the star's radius + speed x time), so the gas keeps its pattern as
 // it grows, and every picture depends only on the time since the end: nothing here moves by the clock on the wall.
 // Sources for the numbers and the ideas are listed in docs/credits-starlook.md.
@@ -55,6 +55,8 @@ uniform float uStep; // length of one step along the line of sight, blast radii
 uniform vec4 uFire;  // fireball: radius, how solid, time since first light in crossings of the star by light, heaps
 uniform vec3 uHot;   // light of the fireball
 uniform vec3 uCold;  // the skin of the star before the light breaks out
+uniform float uSkin; // 0: the star as it was is drawn behind this, 1: it is not
+uniform vec3 uDull;  // how fast each colour of that skin falls towards its edge
 uniform vec3 uFx;    // how much faster each colour falls where the fire is cooler
 uniform vec4 uGlare; // strength, width in fireball radii, soft edge, width in pixels
 uniform vec4 uCloud; // the cloud of the first years: light, how thick, how clumped, dust
@@ -132,9 +134,10 @@ void main(){
       float xc = clamp(x, .03, 1.), xo = max(x - 1., 0.);
       vec3 hot = uHot * pow(vec3(xc), uFx) * (1. + xo * vec3(.8, 1., 1.2));
       // the skin of the star before: large soft cells, darker and redder at the edge
-      vec3 dull = uCold * pow(vec3((.62 + .38 * smoothstep(.2, .8, m.b + .35 * (m2.a - .5))) * (.35 + .65 * mu)), vec3(.55, 1.25, 2.));
+      vec3 dull = uCold * pow(vec3((.62 + .38 * smoothstep(.2, .8, m.b + .35 * (m2.a - .5))) * (.35 + .65 * mu)), uDull);
       // it heats through orange and white before it turns blue
-      back = (dull * (1. - lit) + hot * pow(vec3(lit), vec3(.6, 1.2, 2.4))) * hit * uFire.y; cover = hit * uFire.y;
+      // (while the star itself is still drawn behind it, the skin that is not lit yet is the star's own)
+      back = (dull * (1. - lit) * uSkin + hot * pow(vec3(lit), vec3(.6, 1.2, 2.4))) * hit * uFire.y; cover = hit * uFire.y * mix(lit, 1., uSkin);
     }
   }
 
@@ -418,6 +421,7 @@ const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const QUAD = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0]);
 const AU_PER_YEAR = 1 / kms(1); // one km/s, in AU a year
 const LIGHT_S = 499.005; // seconds for light to cross one AU
+const SUN = 0.00465047; // the Sun's radius, AU
 /** Ages at which the look of a supernova's gas is set down, log10 of years: 3, 30, 300, 1000, 3000, 15 000 years. */
 const AGES = [0.5, 1.5, 2.5, 3, 3.5, 4.2];
 /** The value at x of a curve through (xs[i], v[i]), eased between the points and flat outside them. */
@@ -485,7 +489,7 @@ export class BlastView {
     const defines = big ? {} : { FAST: 1 };
     const fire = {
       uSoft: { value: this.noise.soft }, uFine: { value: this.noise.fine }, uExt: { value: 1 }, uCn: { value: new THREE.Vector3(0, 0, -5) }, uPix: { value: 0.001 }, uOut: { value: 1.02 },
-      uFire: { value: v4() }, uHot: { value: v3() }, uCold: { value: v3() }, uFx: { value: new THREE.Vector3(1, 1, 1) }, uGlare: { value: v4() },
+      uFire: { value: v4() }, uHot: { value: v3() }, uCold: { value: v3() }, uSkin: { value: 1 }, uDull: { value: v3() }, uFx: { value: new THREE.Vector3(1, 1, 1) }, uGlare: { value: v4() },
       uStep: { value: 0.055 }, uCloud: { value: v4() }, uEmber: { value: v4() }, uWeb: { value: v4() }, uShell: { value: v4() }, uRope: { value: v4() }, uRim: { value: v4() }, uSync: { value: v4() }, uZone: { value: new THREE.Vector2() },
       uSide: { value: new THREE.Vector3(-0.62, 0.35, 0.7).normalize() },
     };
@@ -563,21 +567,24 @@ export class BlastView {
       return 0;
     }
 
-    const u = this.burst.uniforms;
+    const u = this.burst.uniforms; u.uSkin.value = b.skin ? 0 : 1;
     const none = (): void => { for (const k of ['uCloud', 'uWeb', 'uRope', 'uRim', 'uSync']) (u[k].value as THREE.Vector4).set(0, 0, 0, 0); (u.uZone.value as THREE.Vector2).set(0, 0); };
     if (b.how === 'failed') {
-      // Nothing is thrown hard. The star swells a little, glows a dull red for some months, and is gone.
-      const left = 1 - sstep(0.12, 1.1, yr);
-      if (left < 2e-3) { m.visible = false; return 0; }
-      const t = f.time, flick = 1 + 0.16 * Math.sin(t * 1.9) + 0.11 * Math.sin(t * 4.3 + 1) + 0.08 * Math.sin(t * 9.1 + 2);
-      const I = (0.11 + 0.3 * Math.exp(-yr / 0.22)) * flick, c = blackbody(2100);
-      (u.uFire.value as THREE.Vector4).set(1, left, 9, 0.55);
-      (u.uHot.value as THREE.Vector3).set(c[0] * I, c[1] * I, c[2] * I);
-      (u.uCold.value as THREE.Vector3).set(0, 0, 0);
-      (u.uGlare.value as THREE.Vector4).set(0.05, 0.3, 0.03, 3.5);
-      (u.uFx.value as THREE.Vector3).set(0.6, 1.4, 3.5); none();
-      this.place(this.burst, spot, R, 1.6, f, 0);
-      return 0.1 * Math.exp(-yr / 0.3) * flick;
+      // Every star of ours that does this has already lost its hydrogen: small and very hot. The light of the shock leaves it
+      // in the time light needs to cross it, a second or two. Then a thousandth of a Sun of gas flies off, a ball about ten
+      // times fainter than the star was, and after about a day it is so thin that nothing is left to see (Fernandez 2018).
+      const solid = 1 - sstep(0.8, 1.7, days); if (solid < 2e-3) { m.visible = false; return 0; }
+      const cross = from * LIGHT_S, clock = Math.min(9, sec / cross), burst = Math.exp(-Math.max(0, sec - cross) / 1.5);
+      const wide = R / (spot.k * SUN), T = mix(Math.max(6000, 86300 / Math.sqrt(wide)), 2.5e5, burst); // 50,000 Suns of light from a ball this wide
+      const lit = sstep(0, 1.3, clock), hot = blackbody(T), I = 0.8 * mix(1.05, 2.1, sstep(5500, 20000, T)) + 2.4 * burst * lit, cold = blackbody(30000), warm = 1 - sstep(5500, 12000, T);
+      R = Math.max(R, 1.6 * f.pixel * D); const px = (f.pixel * D) / R, glareW = 0.08 + 0.55 * burst * lit, glarePx = 3 + 4 * burst; out = Math.max(out, 1 + (glareW + glarePx * px) * 12);
+      (u.uFire.value as THREE.Vector4).set(1, solid, clock, 0.1);
+      (u.uHot.value as THREE.Vector3).set(hot[0] * I, hot[1] * I, hot[2] * I);
+      (u.uCold.value as THREE.Vector3).set(cold[0] * 1.6, cold[1] * 1.6, cold[2] * 1.6); (u.uDull.value as THREE.Vector3).set(1, 0.9, 0.8); // so hot a skin does not redden
+      (u.uGlare.value as THREE.Vector4).set((0.15 + 2.2 * burst * lit) * solid, glareW, 0.04 + 0.5 * (1 - solid), glarePx);
+      (u.uFx.value as THREE.Vector3).set(mix(1.7, 0.5, warm), mix(1.25, 1.7, warm), mix(0.8, 5, warm)); none();
+      this.place(this.burst, spot, R, out, f, 0);
+      return solid * (0.03 + 1.9 * burst * lit);
     }
 
     // ---- supernova
@@ -604,7 +611,7 @@ export class BlastView {
     const heaps = mix(0.1, 1, sstep(-0.5, 1.9, ld));
     (u.uFire.value as THREE.Vector4).set(rp, solid, clock, heaps);
     (u.uHot.value as THREE.Vector3).set(hot[0] * I * mix(1, 0.8, uv), hot[1] * I * mix(1, 0.72, uv) * mix(1, 0.74, late), hot[2] * I * mix(1, 1.25, uv) * mix(1, 0.45, late));
-    (u.uCold.value as THREE.Vector3).set(cold[0] * Ic, cold[1] * Ic, cold[2] * Ic);
+    (u.uCold.value as THREE.Vector3).set(cold[0] * Ic, cold[1] * Ic, cold[2] * Ic); (u.uDull.value as THREE.Vector3).set(0.55, 1.25, 2);
     (u.uGlare.value as THREE.Vector4).set(mix(0.3, 1.5, small) * solid * sstep(0.8, 1.5, clock), glareW, mix(0.03, 0.06, sstep(0, 1.7, ld)) + 0.5 * sstep(Math.log10(70), Math.log10(300), ld), glarePx);
 
     // After it: a cloud lit from inside for some years, then the web of threads, lit again when it runs into the gas round it.

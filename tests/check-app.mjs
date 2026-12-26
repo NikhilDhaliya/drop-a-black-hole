@@ -1,6 +1,7 @@
 // Drives the real page through every experiment and compares what happens on it with what is known. Not part of npm test:
 // it needs Chrome and a page that is being served.   node tests/check-app.mjs [http://127.0.0.1:5190/]
 // Chrome is looked for at /usr/bin/google-chrome; set CHROME if yours is somewhere else.
+// AT_ONCE=4 keeps no more than four pages open (ten need some 3 GB of memory); ONLY='film,tour' runs just these parts, ONLY='-film,tour' all but these.
 import { chromium } from 'playwright-core';
 const url = process.argv[2] ?? 'http://127.0.0.1:5190/';
 const b = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--headless=new', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--no-first-run'] });
@@ -9,19 +10,21 @@ const say = (ok, what) => { if (!ok) bad++; console.log(ok ? '  ok  ' : ' MISS '
 try {
   // Independent parts, each on its own page of one Chrome, at the same time.
   const all_errs = [];
+  let free = Number(process.env.AT_ONCE ?? 99); const queue = [], only = process.env.ONLY?.replace(/^-/, '').split(','), not = process.env.ONLY?.startsWith('-');
   const part = async (name, work) => {
-  const p = await (await b.newContext()).newPage({ viewport: { width: 1000, height: 700 } }); const errs = [];
+  if (only && only.includes(name) === !!not) return; if (free > 0) free--; else await new Promise((ok) => queue.push(ok));
+  const began = Date.now(), room = await b.newContext(), p = await room.newPage({ viewport: { width: 1000, height: 700 } }); const errs = [];
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text())); p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(url); await p.waitForFunction(() => window.lab); await p.waitForTimeout(1500);
   const wait = (ms) => p.waitForTimeout(ms);
   /** Runs an experiment at a speed until something is true, or the time is up. */
   const until = (test, ms) => p.waitForFunction(test, null, { timeout: ms, polling: 50 }).then(() => true, () => false);
   try { await work({ p, wait, until }); } catch (e) { say(false, `${name} stopped: ${e.message.split('\n')[0]}`); }
-  all_errs.push(...errs); await p.close(); };
+  all_errs.push(...errs); await room.close(); console.log(`       (${name}: ${((Date.now() - began) / 1000).toFixed(0)} s)`); if (queue.length) queue.shift()(); else free++; };
   await Promise.all([
-    part('back and links', async ({ p, wait }) => {
+    part('back and links', async ({ p, wait, until }) => {
       const head = () => p.evaluate(() => document.querySelector('.ul-id h1, .ul-id').innerText);
-      await p.evaluate(() => lab.openShow('sizes')); await wait(1500); say(/#show=sizes/.test(p.url()), 'the address says which show is open');
+      await p.evaluate(() => { lab.openShow('sizes'); }); say(await until(() => /#show=sizes/.test(location.href), 10_000), 'the address says which show is open'); await wait(1200);
       await p.goBack(); await wait(1500); say(/The Sun/.test(await head()) && !p.url().includes('#'), 'the Back button leaves a show');
       await p.goForward(); await wait(2500); say(/How big things are/.test(await head()), 'and Forward opens it again');
       await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await wait(1000); say(/The Sun/.test(await head()), 'Esc leaves a show');
@@ -48,6 +51,15 @@ try {
       await p.evaluate(() => { lab.setMass(8); }); await wait(1500); await p.evaluate(() => lab.setBody('mars', { m: 2 })); await wait(1500); const seen = await p.evaluate(async () => { const out = []; for (const f of [2, 1, 0.5, 1.2]) { lab.tape.seek(f, lab.sim.world); await new Promise((ok) => setTimeout(ok, 120)); out.push(!document.querySelector('.ul-film').hidden); } return out; }); say(seen.every(Boolean), 'the bar stays the same one while it is dragged past the first change');
       await p.evaluate(() => { lab.reset(); lab.run('second-sun'); lab.sim.rate = 0.02; }); await until(() => lab.sim.since > 0.02, 20000); await p.evaluate(() => { lab.place('earth', 60); lab.sim.rate = 2; }); await until(() => lab.sim.since > 4, 30000); const ice = () => p.evaluate(() => lab.stage.climate.find(([id]) => id === 'earth')?.[1] ?? 0), cold = await ice(); await p.evaluate(() => { lab.sim.playing = false; lab.rewind(0.01); }); await wait(300); const mild = await ice(); await p.evaluate(() => lab.tape.seek(lab.tape.end, lab.sim.world)); await wait(200); say(cold > 0.5 && mild < 0.05 && (await ice()) > 0.5, `Earth's seas follow the film: ice ${cold.toFixed(2)}, before it ${mild.toFixed(2)}`);
       await p.evaluate(() => lab.run('hole-earth')); await until(() => lab.sim.since * 365.25 * 24 > 3, 20000); await p.evaluate(() => lab.rewind(1 / 24 / 365.25)); const hour = await at(); say(hour.past && Math.abs(hour.day * 24 - 1) < 0.1, `an agent goes back to a moment: ${(hour.day * 24).toFixed(2)} hours (asked: 1)`);
+    }),
+    part('films end well', async ({ p, wait, until }) => {
+      const s = () => p.evaluate(() => ({ film: lab.movie.film?.id ?? null, hidden: document.querySelector('.ul-cinema').hidden, show: lab.host.show?.id ?? null, here: lab.sim.here.id, stand: lab.stage.stand?.id ?? null, url: location.hash, left: lab.sim.track.death.age - lab.sim.age, goal: lab.sim.goal, zone: lab.sim.zone })), on = () => until(() => lab.movie.film && lab.movie.t > 0.5, 20_000);
+      await p.evaluate(() => { lab.go('trappist-1'); }); await wait(800); await p.evaluate(() => { lab.playFilm('hole-earth'); }); await on(); await p.goBack(); await wait(1200); let q = await s(); say(!q.film && q.hidden && q.here === 'trappist-1', 'Back ends a film and is at the place before it');
+      await p.evaluate(() => { lab.openShow('merge'); }); await until(() => /#show=merge/.test(location.hash), 15_000); await p.evaluate(() => { lab.playFilm('supernova'); }); await on(); await p.goBack(); say(await until(() => !lab.movie.film && lab.host.show?.id === 'merge', 15_000), 'or at the big event before it');
+      await p.evaluate(() => { lab.closeShow(); lab.go('solar'); lab.standOn('mars'); }); await wait(1000); await p.evaluate(() => { lab.playFilm('hole-earth'); }); await on(); await p.goBack(); await wait(1200); q = await s(); say(!q.film && q.stand === 'mars', 'or on the ground of Mars');
+      await p.evaluate(() => { lab.standOn(); lab.zone(true); lab.goal('year'); lab.playFilm('supernova'); }); await on(); q = await s(); say(!q.zone && !q.goal, 'a film carries no life zone and no goal'); await p.keyboard.press('Escape'); const left = (await s()).left; say(!(await s()).url, 'the address forgets a film that is over'); say(left > 100 && await until(() => lab.sim.track.death.age - lab.sim.age < 0.01, 25_000), `a star film skipped ${left.toFixed(0)} years before the end: the star ends soon`);
+      await p.evaluate(() => { lab.playFilm('hole-earth'); }); await on(); await p.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await wait(300); const a = await p.evaluate(() => lab.movie.t); await wait(1500); const c = await p.evaluate(() => { const t = lab.movie.t; delete document.hidden; return t; }); say(Math.abs(c - a) < 0.1, 'a hidden page holds the film'); await wait(2500); const e = await p.evaluate(() => { const m = lab.movie, r = [m.t, m.sound?.currentTime ?? -1]; m.t += 1; return r; }); say(e[0] > c + 1 && Math.abs(e[0] - e[1]) < 0.3, 'and it goes on afterwards, with its voice'); await wait(2500); const g = await p.evaluate(() => [lab.movie.t, lab.movie.sound?.currentTime ?? -1]); say(Math.abs(g[0] - g[1]) < 0.35 && g[1] > e[1] + 1.8, `a film that ran ahead waits for its voice (${g.map((x) => x.toFixed(1)).join(', ')})`);
+      await until(() => !document.querySelector('.ul-cinema').classList.contains('is-awake'), 9000); const tap = () => p.evaluate(() => { const b = [...document.querySelectorAll('.ul-c-btn')].at(-1); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); }); await tap(); await wait(250); const still = (await s()).film; await tap(); await wait(250); say(still === 'hole-earth' && !(await s()).film, 'a tap on a button that cannot be seen only shows it, the next one skips the film');
     }),
     part('experiments', async ({ p, wait, until }) => { let ok, day, s;
   const ids = await p.evaluate(() => [...document.querySelectorAll('.ul-try-title')].length);
@@ -115,7 +127,7 @@ try {
   const spot = (id) => p.evaluate((i) => { const q = lab.stage.screen.find((x) => x.id === i); return q && { x: q.x, y: q.y }; }, id);
   const from = (id) => p.evaluate((i) => { const w = lab.sim.world; const h = w.body(i), u = w.body('sun'); return h && u ? { d: Math.hypot(...h.pos.map((x, k) => x - u.pos[k])), v: Math.hypot(...h.vel.map((x, k) => x - u.vel[k])) * 4.74047 } : null; }, id);
   const pull = async (id, dx, dy) => { await until(() => !lab.stage.flying && Math.abs(Math.log(lab.stage.want / lab.stage.dist)) < 0.01, 15000); /* the camera must have arrived, or the body moves on while the mouse goes there */ await wait(200); let q = null; for (let i = 0; i < 40 && !q; i++) { q = await spot(id); if (!q) await wait(150); } // a busy machine needs a moment longer
-    await p.mouse.move(q.x, q.y); await p.mouse.down(); await p.mouse.move(q.x + dx, q.y + dy, { steps: 12 }); let under = await spot(id); for (let i = 0; i < 20 && !(under && Math.hypot(under.x - q.x - dx, under.y - q.y - dy) < 4); i++) { await wait(100); under = await spot(id) ?? under; } await p.mouse.up(); /* the picture may come a moment later */ await wait(200); return Math.hypot(under.x - q.x - dx, under.y - q.y - dy); };
+    await p.mouse.move(q.x, q.y); await p.mouse.down(); await p.mouse.move(q.x + 8 * Math.sign(dx), q.y, { steps: 2 }); await wait(150); /* the camera glides until the hand takes hold: count from there */ const held = await spot(id); if (held && Math.hypot(held.x - q.x, held.y - q.y) < 40) q = { x: held.x - 8 * Math.sign(dx), y: held.y, mx: q.x, my: q.y }; await p.mouse.move((q.mx ?? q.x) + dx, (q.my ?? q.y) + dy, { steps: 12 }); let under = await spot(id); for (let i = 0; i < 20 && !(under && Math.hypot(under.x - q.x - dx, under.y - q.y - dy) < 4); i++) { await wait(100); under = await spot(id) ?? under; } await p.mouse.up(); /* the picture may come a moment later */ await wait(200); return Math.hypot(under.x - q.x - dx, under.y - q.y - dy); };
   await p.evaluate(() => { lab.reset(); lab.run('hole', { radius: 2953, distance: 2, motion: 'still' }); }); await wait(2500);
   let off = await pull('hole', 160, 60); let h1 = await from('hole'); await wait(800); let h2 = await from('hole');
   say(off < 4 && h1 && h2 && Math.abs(h1.d - h2.d) < 1e-6, `a hole dragged with the mouse stays under it (${off.toFixed(1)} px off) and is then held at ${h2?.d.toFixed(2)} AU`);

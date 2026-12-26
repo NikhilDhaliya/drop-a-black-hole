@@ -2,7 +2,7 @@
 
 **A real universe in your browser. Change one thing and watch what physics does.**
 
-Start with the solar system as it is today. Put a black hole next to the Sun, make the Sun 25 times heavier, or take it away. Nothing that follows is scripted: gravity works it out.
+Start with the solar system as it is today. Put a black hole next to the Sun, make the Sun 25 times heavier, or take it away. What follows is not scripted: gravity works it out.
 
 **[dropablackhole.pages.dev](https://dropablackhole.pages.dev)** · free, no sign-up, nothing to install
 
@@ -28,6 +28,8 @@ Start with the solar system as it is today. Put a black hole next to the Sun, ma
     <td>
       <b>Experiments.</b> Seventeen ready-made ones, from a 1 cm black hole next to Earth to the three-body problem. Or change things yourself: the weight, size and place of any body, the strength of gravity, a whole system of your own.<br /><br />
       <b>13 places.</b> Our solar system, Alpha Centauri, TRAPPIST-1, Betelgeuse, Cygnus X-1 and others, and the Milky Way from outside. You can stand on a planet or moon and see its sky.<br /><br />
+      <b>22 narrated films.</b> A 1 cm black hole falls through Earth, a star explodes, a star turns into a black hole, and one film for each of the 19 big events. With a narrator, music and a camera of their own.<br /><br />
+      <b>Ten sounds of space</b> under "Listen". Eight are made from measurements, like the Sun ringing and pulsars ticking, and two from a computer model of a dying star.<br /><br />
       <b>19 big events</b> under "See it happen". Each has a time line you can drag and up to four dials that change the physics while it runs.
     </td>
   </tr>
@@ -46,14 +48,16 @@ There is also a guided tour, a few goals to try ("Can you do it?"), and a button
 - **Said on the page:** every big event says whether it is measured, what accepted theory predicts, or not known. Nobody has seen Andromeda meet the Milky Way, and the page says so.
 - **Simplified:** black holes in the experiments do not spin and send out no gravity waves. Close to a hole, gravity is a well-known shortcut, right for the last stable orbit and less exact for speeds and times.
 - **Simplified:** how things break. Bodies come apart and collide by simple rules, with a few numbers that were chosen. Loose rock feels gravity but pulls on nothing, so no new moon can form from it.
+- **Worked out beforehand:** Earth torn apart by the 1 cm black hole. That is our own calculation with 40,000 pieces, too heavy for a page. It is shown when the fall is exactly that one: [`docs/credits-wreck.md`](docs/credits-wreck.md).
 - **Simplified:** when a body is taken away, the others feel it only after light could have crossed. When one is added, they feel it at once.
-- **Chosen for the eye:** the gas round a black hole is drawn at about 6,500 K. Round a small hole it would shine in X-rays. A body that would be smaller than a few pixels is drawn a few pixels wide, so that it can be found.
+- **Chosen for the eye:** the gas round a black hole is drawn at about 6,500 K. Round a small hole it would shine in X-rays. A body that would be smaller than a few pixels is drawn a few pixels wide, so that it can be found. A planet that would go round several times within one picture is drawn as a ring. A neutron star turns once a second here, not 10 to 30 times, and its beams, really radio waves, are drawn as light.
+- **Films:** some events play as a short film, with a narrator (a computer voice) and a camera of its own. The physics is the same; only the speed of time changes. Every spoken line has its source in [`docs/credits-films.md`](docs/credits-films.md).
 - **Not settled in science:** whether Earth survives when the Sun swells. Here it does. The Sun reaches 186 to 219 times its width here; another model says 256.
 - **Dated:** the star formulas are from 2000 and have strong winds, so the black holes that stars leave here weigh up to about 8 Suns. Newer models leave 20 and more.
 
 Every number has a source. They are in [`docs/credits-*.md`](docs), one file for each part, together with what was left out and where science itself is not sure. On the page the same is under "Where the numbers come from".
 
-There are 315 unit tests, and most of them compare the physics with published numbers. A second check drives the real page in Chrome through every experiment and every big event.
+There are 357 unit tests, and most of them compare the physics with published numbers. A second check drives the real page in Chrome through every experiment and every big event.
 
 It has hardly been tried on real phones yet. If something is wrong on yours, please [say so](https://github.com/NikhilDhaliya/drop-a-black-hole/issues).
 
@@ -72,7 +76,7 @@ pnpm dev       # http://127.0.0.1:5190
 | --- | --- |
 | `pnpm build` | Type check and build into `dist`. Any static host can serve it, at the root of a domain. |
 | `pnpm check` | Type check only. `pnpm check:mcp` does the same for the MCP server. |
-| `pnpm test` | The 315 unit tests. They need only Node and take one to four minutes. |
+| `pnpm test` | The 357 unit tests. They need only Node and take one to four minutes. |
 | `node tests/check-app.mjs` | Goes through the real page in Chrome. Needs `pnpm dev` running. Set `CHROME` if Chrome is not at `/usr/bin/google-chrome`. |
 | `node tests/check-world.mjs` | Compares gravity with a second, plain integrator written on its own. About five minutes. |
 | `pnpm mcp` | Starts the MCP server (see below). |
@@ -86,13 +90,15 @@ TypeScript, [three.js](https://threejs.org) and [Astronomy Engine](https://githu
 | `src/physics/` | The physics, with no screen in it: gravity (`world.ts`), the lives of stars (`star.ts`), the experiments, the places, and one file for each big event |
 | `src/scene/` | Drawing: stars, planets, the black hole, the sky, the galaxy |
 | `src/shows/` | The big events on the screen. `index.ts` lists the finished ones |
+| `src/films/`, `src/sounds/` | The narrated films, and the sounds made from measurements |
+| `src/director.ts`, `src/shots.ts` | The camera of the experiments: it keeps all that matters in the picture |
 | `src/ui/` | The controls, the bar at the bottom, "Where the numbers come from" |
 | `src/main.ts`, `src/stage.ts` | Put it together: what is going on, the camera, every frame |
 | `src/tape.ts` | The film of an experiment |
 | `src/daily*.ts`, `src/today.ts` | Today's puzzle. How the days are made and proved: [`docs/daily.md`](docs/daily.md) |
 | `src/agent/`, `mcp/` | The link to an agent, and the MCP server |
 | `tests/` | The unit tests and the two longer checks |
-| `tools/` | Makes the list of puzzles and the maps, takes pictures and measures frame times |
+| `tools/` | Makes the list of puzzles and the maps, takes pictures and measures frame times. `tools/wreck/` is the calculation of the torn Earth |
 | `lab/` | One test page for each drawn part: a star, an explosion, the black hole, the galaxy |
 | `docs/` | Sources for every number, how a big event is built ([`shows.md`](docs/shows.md)), the contract with an agent ([`mcp.md`](docs/mcp.md)) |
 
@@ -119,6 +125,6 @@ Planet pictures from Solar System Scope, star data from the HYG Database, maps a
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The pictures, star data and typeface belong to their makers and keep their own licences, listed in [CREDITS.md](CREDITS.md).
+The code is under the [MIT licence](LICENSE). The pictures, star data and typeface belong to their makers and keep their own licences, listed in [CREDITS.md](CREDITS.md). The voice and music of the films are not part of this repository.
 
 Made by Nikhil Dhaliya.

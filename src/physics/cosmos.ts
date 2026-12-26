@@ -1062,6 +1062,7 @@ export const PARTS: { part: string; sure: Sure; why: string }[] = [
   { part: 'The beginning itself', sure: 'unknown', why: 'There is no tested theory for it. The clock only shows where the known equations point.' },
   { part: 'Helium and heavy hydrogen', sure: 'measured', why: 'Computed amounts fit the oldest gas. For lithium three times too much comes out, and nobody knows why.' },
   { part: 'The colour of the glow', sure: 'predicted', why: 'Follows from the temperature, which is measured today. Nobody was there to see it.' },
+  { part: 'The sparks and the grains in the glow', sure: 'predicted', why: 'Matter that meets antimatter, and later light itself on its way. A few points stand for far more than any picture can hold.' },
   { part: 'The threads and lumps of matter', sure: 'predicted', why: 'Their strength at every size is measured. The places in this picture are drawn by chance, so it is a universe like ours, not a map of ours.' },
   { part: 'Dark matter', sure: 'measured', why: 'Its pull is measured in many ways. What it is made of is not known.' },
   { part: 'Dark energy', sure: 'measured', why: 'That growth speeds up is measured. What drives it is not known, nor whether it changes. Newer data hint that it does, but it is too early to be sure.' },

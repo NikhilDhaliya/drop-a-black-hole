@@ -234,6 +234,10 @@ function aboutStar(world: World, b: Body, star: StarState): Fact[] {
   const z = b.kind === 'neutron' ? null : zoneOf(L, T);
   if (z) out.push(z.outer < b.r ? { label: 'Water stays liquid', value: 'nowhere', note: 'the zone would be inside it' } : { label: 'Water stays liquid', value: fromTo(Number(z.inner.toPrecision(2)), Number(z.outer.toPrecision(2))), note: `away from it, on a world of rock. Far out only if its air is thick with carbon dioxide. As much light as Earth gets now: at ${far(comfy)}${z.rough ? '. Rough: the formula was not made for a star like this' : ''}` });
   if (b.kind !== 'star') out.push({ label: 'One spoonful weighs', value: `${plain((b.m * SUN_KG * 5e-6) / ((4 / 3) * PI * (b.r * AU_KM * 1000) ** 3) / 1000)} tonnes`, note: '5 ml, on average' });
+  if (b.kind === 'neutron') {
+    out.push({ label: 'It spins', value: '10 to 30 times a second while young', note: 'The Crab pulsar 30 times, Vela 11 times. Here it is slowed to once a second, so that you can follow it.' });
+    out.push({ label: 'The two beams', value: 'mostly radio waves', note: 'No eye would see them. They are drawn as light.' });
+  }
   const inside = world.events.filter((e) => e.kind === 'swallowed' && e.by === b.id).map((e) => named(world.known.get(e.id)));
   if (inside.length) out.push({ label: 'Has swallowed', value: cap(list(inside)) });
   const next = world.bodies.filter((o) => o !== b && o.m < b.m).map((o) => ({ o, d: len(minus(o.pos, b.pos)) - b.r - o.r })).sort((x, y) => x.d - y.d)[0];

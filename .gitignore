@@ -5,5 +5,8 @@ shots
 .wrangler
 .vite.log
 
+# the voice and music of the films: played by the page, not given away with the code (CREDITS.md)
+public/films/*.mp3
+
 # working notes, kept out of the repository
 HANDOFF.md

@@ -169,7 +169,7 @@ class ClocksRun implements ShowRun {
     const t = this.t, two = upright(), low = sideways(); this.shape0 = `${two} ${low}`;
     this.slant = two ? 0.85 : 0.14; const high = t.kind === 's2' ? (two ? 0.95 : 0.62) : t.kind === 'earth' ? (two ? 0.62 : 0.36) : two ? 0.56 : 0.4, roll = t.kind === 's2' ? 0.1 : two ? -0.08 : t.kind === 'earth' ? 0.11 : -0.13; // her path stays clear of the words at the top left
     this.axis.copy(UP).multiplyScalar(cos(high)).addScaledVector(BACK, sin(high)).applyAxisAngle(BACK, roll).normalize(); this.e1.copy(RIGHT).addScaledVector(this.axis, -RIGHT.dot(this.axis)).normalize(); this.e2.crossVectors(this.axis, this.e1);
-    this.homeAt = t.kind === 'earth' ? (two ? -1.0 : -0.75) : t.kind === 's2' ? (two ? -0.05 : low ? -0.24 : -0.42) : two ? 0.98 : 0.36;
+    this.homeAt = t.kind === 'earth' ? (two ? -1.0 : -0.75) : t.kind === 's2' ? (two ? -0.05 : low ? -0.24 : -0.42) : two ? 1.12 : 0.36;
     this.homeFar = t.kind === 'earth' ? 1.012 : t.kind === 's2' ? this.far(t.r[0]) * (two ? 0.72 : 1.06) : this.far(t.r[0]); this.speed = t.kind === 'earth' ? 2.6 : t.kind === 's2' ? this.homeFar / 5 : 4.4;
     // Each flash spreads from where she was; close to the hole its light is bent all round it, so the ring closes round the hole. It reaches home when it is this wide:
     const H = this.spot(this.homeFar, this.homeAt); this.flashes = (t.kind === 's2' ? [] : t.kind === 'earth' ? t.flashes.filter((_, i) => i % 3 === 1) : t.flashes).map((f) => {
@@ -207,7 +207,7 @@ class ClocksRun implements ShowRun {
     if (this.hole?.group.visible) { this.hole.update({ rs: 1, feeding: t.kind === 'hole' ? this.disc : 0, seen: [], sky: v.sky, tilt: this.axis }, { pos: this.c, k, dist: exp(Math.round(log(this.r0) * 250) / 250) }, f); // in steps of 0.4%, less than half a pixel: each new distance costs the hole's tables, 4 ms
       this.gas!.draw(v.renderer, v.camera, this.c); }
     if (t.kind === 'earth') { this.weather.sun.copy(BACK).multiplyScalar(0.62).addScaledVector(RIGHT, -0.62).addScaledVector(UP, 0.3).normalize(); this.planet!.update(this.body, { pos: this.c, k: 1, dist: this.c.length() }, k, this.weather, 1, { ...f, time: 0 }, YAW + 1.15); hideUniform.value[0].set(this.c.x, this.c.y, this.c.z, k * 0.996); }
-    const L0 = this.lines; L0.begin();
+    const L0 = this.lines, dim = t.kind === 'hole' ? 1 - 0.65 * smooth(t.marks.back + 0.6 * (t.marks.end - t.marks.back), t.marks.back + 0.85 * (t.marks.end - t.marks.back), at) : 1; L0.begin(); // dim: when she is nearly home her last flashes leave the picture to the two clocks
 
     // Her circle, or the whole way of the star
     L0.start(this.white, 0.34, 1, f); for (let i = 0; i < LOOP; i++) { const q = i / (LOOP - 1); if (t.kind === 's2') { const w = momentAt(t, q), [x, z] = this.spot(this.far(w.r), this.where(w.turn)); L0.to(this.see(x, z, tmp), 1); } else { const [x, z] = this.spot(this.far(t.low), 2 * PI * q); L0.to(this.see(x, z, tmp), 1); } }
@@ -221,13 +221,14 @@ class ClocksRun implements ShowRun {
       const q = this.flashes[j], wide = (m.s - q.s) * this.speed; if (wide < 0) continue; const past = (wide - q.travel) / this.speed; if (past > 0 && past < 2.4) { const w = exp(-past / 0.45); lit = max(lit, w); glow.lerp(redder(q.times), w); }
       const end = 1 - smooth(q.travel, q.travel * 1.3 + 0.8, wide); if (end <= 0 || n >= RINGS) continue;
       n++; const mid = this.middle(q.from, wide), climbed = t.kind === 'hole' ? smooth(0, 3.4, wide) : 1; const way = atan2(home[1] - mid[1], home[0] - mid[0]);
-      L0.start(redder(q.times ** climbed), (t.kind === 's2' ? 0.5 : 0.8) * end * smooth(0, 0.25, wide), 1.25, f, true); for (let i = 0; i < RING; i++) { const a = way + PI + (2 * PI * i) / (RING - 1), x = mid[0] + wide * cos(a), z = mid[1] + wide * sin(a), D = hypot(x, z), lobe = 0.5 + 0.5 * cos(a - way); L0.to(this.see(x, z, tmp), (0.05 + 0.95 * lobe ** 5) * (t.kind === 'hole' ? smooth(gone, whole, D) : 1)); }
+      L0.start(redder(q.times ** climbed), (t.kind === 's2' ? 0.5 : 0.8) * dim * end * smooth(0, 0.25, wide), 1.25, f, true); for (let i = 0; i < RING; i++) { const a = way + PI + (2 * PI * i) / (RING - 1), x = mid[0] + wide * cos(a), z = mid[1] + wide * sin(a), D = hypot(x, z), lobe = 0.5 + 0.5 * cos(a - way); L0.to(this.see(x, z, tmp), (0.05 + 0.95 * lobe ** 5) * (t.kind === 'hole' ? smooth(gone, whole, D) * smooth(1, 0.86, D / this.r0) : 1)); } // what is as far out as the camera has no place in the picture
     }
     L0.end(width, f.height, f.dpr);
 
     // The two clocks, each with a small lamp where its owner is. When they are side by side in space they stand side by side on the screen too.
     const his = this.see(home[0], home[1], new THREE.Vector3()), P = this.lamps.geometry.attributes.position as THREE.BufferAttribute, L = this.lamps.geometry.attributes.aLamp as THREE.BufferAttribute, hc = new THREE.Color(HERS), bc = new THREE.Color(HIS), last = t.flashes.reduce((a, b) => (b.s <= m.s ? b.s : a), -9), blink = t.kind === 's2' ? 0 : exp(-(m.s - last) / 0.22);
-    const size = upright() ? 50 : sideways() ? 42 : 64, need = size + 2, hidden = t.kind === 'earth' && this.behind(her); if (t.kind === 's2') hc.setRGB(0.72, 0.82, 1);
+    // From nearer than the usual place a clock and its name grow, as a thing would that stands there.
+    const size = upright() ? 50 : sideways() ? 42 : 64, grown = (p: THREE.Vector3): number => (t.kind === 'hole' ? clamp((26 * k) / p.length(), 1, 3) : 1), gHer = grown(her), gHis = grown(his), need = (size * (gHer + gHis)) / 2 + 2, hidden = t.kind === 'earth' && this.behind(her); if (t.kind === 's2') hc.setRGB(0.72, 0.82, 1);
     P.setXYZ(0, her.x, her.y, her.z); L.setXYZW(0, hc.r, hc.g, hc.b, hidden ? 0 : t.kind === 's2' ? 50 : 30 + 30 * blink); P.setXYZ(1, his.x, his.y, his.z); L.setXYZW(1, bc.r, bc.g, bc.b, 30); P.setXYZ(2, this.c.x, this.c.y, this.c.z); L.setXYZW(2, 0.5, 0.26, 0.1, t.kind === 's2' ? 34 : 0); P.needsUpdate = L.needsUpdate = true; this.lamps.material.uniforms.uDpr.value = f.dpr;
     const near = (p: THREE.Vector3, dx: number, dy: number): THREE.Vector3 => { const d = p.length(); return new THREE.Vector3().copy(p).addScaledVector(right, dx * px * d).addScaledVector(up, dy * px * d); };
     const xOf = (p: THREE.Vector3): number => p.dot(right) / p.length() / px, yOf = (p: THREE.Vector3): number => p.dot(up) / p.length() / px; // CSS pixels from the middle of the window
@@ -237,12 +238,12 @@ class ClocksRun implements ShowRun {
     const hersAt = near(her0, (qx * long2 - dx) / 2, (qy * long2 - dy) / 2), hisAt = near(his0, (dx - qx * long2) / 2, (dy - qy * long2) / 2);
     // With the panel open on an upright phone only a strip of the picture is left, and it lies behind the words: no clocks and names there. While a hand is on a dial, the panel steps aside and they are back.
     const seen = this.board.tight && !document.querySelector('.ul.is-dialing') ? 0 : 1;
-    this.faces[0].put(hersAt, size, px, m.handHer, this.sweep(m.handHer, at, true), blink * 0.8, hc, hidden ? 0 : seen, f.dpr, v.camera); this.faces[1].put(hisAt, size, px, m.handHome, this.sweep(m.handHome, at, false), lit, glow, seen, f.dpr, v.camera);
+    this.faces[0].put(hersAt, size * gHer, px, m.handHer, this.sweep(m.handHer, at, true), blink * 0.8, hc, hidden ? 0 : seen, f.dpr, v.camera); this.faces[1].put(hisAt, size * gHis, px, m.handHome, this.sweep(m.handHome, at, false), lit, glow, seen, f.dpr, v.camera);
     // Names: hers above her clock, his below his. A name that would lie on something else goes away until there is room again, and none leaves the window.
-    const name = (tag: Tag, text: string, p: THREE.Vector3, x: number, y: number, o: number): void => tag.put(text, near(p, min(x, innerWidth / 2 - 20 - text.length * 7.4 - xOf(p)), y), eye0, px, o * seen), free = (x: number, y: number, wide: number, high: number): number => smooth(1, 1.3, max(abs(x) / wide, abs(y) / high));
+    const name = (tag: Tag, text: string, p: THREE.Vector3, x: number, y: number, o: number, g = 1): void => { tag.put(text, near(p, min(x * g, innerWidth / 2 - 20 - text.length * 7.4 * g - xOf(p)), y * g), eye0, px, o * seen); if (g !== 1) tag.sprite.scale.multiplyScalar(g); }, free = (x: number, y: number, wide: number, high: number): number => smooth(1, 1.3, max(abs(x) / wide, abs(y) / high));
     const dead = t.torn >= 1, wide = -size * 0.4, high = size * 0.4 + 11, old = ages(t), X = xOf(hersAt), Y = yOf(hersAt), hx = X - xOf(hisAt), hy = Y - yOf(hisAt);
-    name(this.tags[0], t.kind === 'earth' ? 'Satellite' : t.kind === 's2' ? 'The star S2' : dead ? 'Her clock' : old ? `She is ${ageOf(m.her)}` : 'She', hersAt, wide, high, hidden ? 0 : min(free(hx, hy + 2 * high, 74, 17), free(hx + 20, hy + high, size * 0.42 + 36, size * 0.42 + 8)));
-    name(this.tags[1], t.kind === 's2' ? 'On Earth, far away' : t.kind === 'earth' ? 'On the ground' : old && ageOf(m.home) <= OLDEST ? `He is ${ageOf(m.home)}` : 'Home', hisAt, t.kind === 's2' && upright() ? -66 : wide, -high, free(hx - 20, hy + high, size * 0.42 + 36, size * 0.42 + 8));
+    name(this.tags[0], t.kind === 'earth' ? 'Satellite' : t.kind === 's2' ? 'The star S2' : dead ? 'Her clock' : old ? `She is ${ageOf(m.her)}` : 'She', hersAt, wide, high, hidden ? 0 : min(free(hx / gHer, hy / gHer + 2 * high, 74, 17), free(hx / gHer + 20, hy / gHer + high, size * 0.42 + 36, size * 0.42 + 8)), gHer);
+    name(this.tags[1], t.kind === 's2' ? 'On Earth, far away' : t.kind === 'earth' ? 'On the ground' : old && ageOf(m.home) <= OLDEST ? `He is ${ageOf(m.home)}` : 'Home', hisAt, t.kind === 's2' && upright() ? -66 : wide, -high, free(hx / gHis - 20, hy / gHis + high, size * 0.42 + 36, size * 0.42 + 8), gHis);
     const down = upright() ? -30 : -14; if (t.kind === 's2') name(this.tags[2], 'Sagittarius A*', this.c, 12, down, 0.8 * free(X - xOf(this.c) - 66, Y - yOf(this.c) - down, size * 0.42 + 54, size * 0.42 + 8)); else this.tags[2].put('', eye0, eye0, px, 0);
 
     // What the clocks show

@@ -23,6 +23,7 @@ const { min, max, log, log10, PI, sqrt, sin, cos, hypot } = Math;
 const clamp = (x: number, a = 0, b = 1): number => min(b, max(a, x));
 const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const rng = (seed: number) => (): number => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const RIM = 'The first light';
 const MILKY = THINGS.findIndex((t) => t.id === 'milky');
 const YAW = 3.72, PITCH = 0.16; // chosen so that the Milky Way is seen from above its disc, and its band stands behind the black holes
 
@@ -70,7 +71,8 @@ class SizesRun implements ShowRun {
     this.worker = new Worker(new URL('./cosmos-worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (e: MessageEvent<Answer>): void => this.grown(e.data); this.worker.postMessage({ id: 1, recipe: {}, n: 64, box: 5e8 } satisfies Ask);
     this.set(p);
   }
-  set(p: Params): void { this.by = (['earth', 'sun', 'path'].includes(String(p.by)) ? String(p.by) : 'earth') as By; }
+  set(p: Params): void { this.alone = p.by === 'none'; this.by = (['earth', 'sun', 'path'].includes(String(p.by)) ? String(p.by) : 'earth') as By; }
+  private alone = false; // nothing is put next to it, as in the film; the numbers are still in Earths
 
   /** A place in a thing that has a flat side: x, y along it, z above it. Leans towards us, so that it is seen from above. */
   private tilted(x: number, y: number, z: number, lean = 0.42): THREE.Vector3 { const c = cos(lean), s = sin(lean); return new THREE.Vector3().addScaledVector(this.right, x).addScaledVector(this.up, y * s + z * c).addScaledVector(this.back, -y * c + z * s); }
@@ -132,7 +134,8 @@ class SizesRun implements ShowRun {
       if (far) {
         // Where it really is: 35 degrees above the plane of the planets
         const [x, y, z] = spotIn(255.9, 35.1, 1), v = this.tilted(x, y, z); put(dots([0, 0, 0, v.x, v.y, v.z, v.x, v.y, v.z], [1.6, 1.4, 1.1, 1.1, 1.3, 1.6, 0.16, 0.22, 0.32], [0, 4, 0, 5, 0, 22])); name('Voyager 1', v); name('Neptune’s path', this.tilted(0.13, 0.12, 0));
-        g.add(ring((a) => this.tilted(cos(a), sin(a), 0), '#7f93bd', 0.42)); const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), v, v, this.tilted(x, y, 0)]), new THREE.LineBasicMaterial({ color: '#a8c6e8', transparent: true, opacity: 0.5, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); l.userData.light = 0.5; l.frustumCulled = false; g.add(l);
+        const way = Array.from({ length: 260 }, (_, k) => (k + 1) / 261); put(dots(way.flatMap((k) => [v.x * k, v.y * k, v.z * k]), way.flatMap((k) => [0.3 + 0.5 * k, 0.4 + 0.6 * k, 0.5 + 0.8 * k]), way.flatMap(() => [0, 2.6]))); // brighter towards where it is now
+        g.add(ring((a) => this.tilted(cos(a), sin(a), 0), '#7f93bd', 0.36)); const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([v, this.tilted(x, y, 0)]), new THREE.LineBasicMaterial({ color: '#a8c6e8', transparent: true, opacity: 0.3, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending })); l.userData.light = 0.3; l.frustumCulled = false; g.add(l);
       } else { put(dots([0, 0, 0, 0, 0, 0], [1.6, 1.4, 1.1, 0.35, 0.28, 0.16], [0, 7, 0.09, 26])); name('Neptune’s path', this.tilted(0.74, 0.67, 0)); name('Jupiter’s path', this.tilted(0.13, 0.115, 0)); }
     } else if (t.id === 'near') {
       const at: number[] = [0, 0, 0], col: number[] = [1.5, 1.3, 1], size: number[] = [0, 9], drop: THREE.Vector3[] = []; name('The Sun', new THREE.Vector3());
@@ -153,17 +156,19 @@ class SizesRun implements ShowRun {
       const r = rng(11), n = this.big ? 70000 : 30000, at: number[] = [], col: number[] = [], size: number[] = [], c = new THREE.Color(), old = lin('#ffd3a0'), young = lin('#8fb0ff'), first = lin('#7a5cff'), R = 46.2, end = SHELLS[4].gly + 4;
       while (at.length < n * 3) { const x = 2 * r() - 1, y = 2 * r() - 1, z = 2 * r() - 1, q = hypot(x, y, z); if (q > end / R) continue; const G = q * R; c.copy(old).lerp(young, smooth(6, 22, G)).lerp(first, smooth(25, end, G)); const l = (0.5 + 0.9 * r() ** 4) * (1 - 0.86 * smooth(26, end, G)); at.push(x, y, z); col.push(c.r * l, c.g * l, c.b * l); size.push(0.003, 1.15); }
       put(dots(at, col, size)); wall = new THREE.Mesh(new THREE.SphereGeometry(SHELLS[5].gly / R, 96, 64), new THREE.ShaderMaterial({ vertexShader: WALL_V, fragmentShader: WALL_F, uniforms: { uShow: { value: 1 } }, side: THREE.DoubleSide, ...ADD })); wall.frustumCulled = false; g.add(wall);
-      name('We are here', new THREE.Vector3()); name('The first light', this.tilted(0, 0, 0).addScaledVector(this.right, 0.7).addScaledVector(this.up, 0.7));
+      name('We are here', new THREE.Vector3()); name(RIM, new THREE.Vector3());
       put(dots([0, 0, 0], [1.3, 1.3, 1.4], [0, 6]));
     }
     g.traverse((o) => { o.renderOrder = 3; });
     return {
-      put: (at, r, show, f) => {
+      put: (at, r, show, f, v) => {
         if (t.id === 'web' && this.stale) { const old = points.pop(); if (old) { old.removeFromParent(); old.geometry.dispose(); old.material.dispose(); } this.webDots = this.weave(); this.webDots.renderOrder = 3; put(this.webDots); this.stale = false; }
         g.visible = true; g.position.copy(at); g.scale.setScalar(r);
-        for (const d of points) { const u = d.material.uniforms; u.uPx.value = f.pixel; u.uDpr.value = f.dpr; u.uK.value = r; u.uShow.value = show; } if (wall) wall.material.uniforms.uShow.value = show;
+        const near = t.id === 'all' ? clamp((r / at.length() / 0.2) ** 1.5, 1, 3) : 1; /* its points get no larger when one comes nearer, so they get brighter */ for (const d of points) { const u = d.material.uniforms; u.uPx.value = f.pixel; u.uDpr.value = f.dpr; u.uK.value = r; u.uShow.value = show * near; } if (wall) wall.material.uniforms.uShow.value = show;
         g.children.forEach((o) => { if (o.userData.light) ((o as THREE.Line).material as THREE.LineBasicMaterial).opacity = o.userData.light * show; });
-        const px = r / at.length() / f.pixel / f.dpr, here = smooth(60, 85, px) * show, all = smooth(130, 190, px) * show, eye = new THREE.Vector3(); for (const q of names) q.tag.put(q.text, q.at.clone().multiplyScalar(r).add(at), eye, f.pixel * f.dpr, (q.main ? here : all) * 0.9);
+        const px = r / at.length() / f.pixel / f.dpr, here = smooth(60, 85, px) * show, all = smooth(130, 190, px) * show, eye = new THREE.Vector3(); const placed: THREE.Vector2[] = [], high = f.height / f.dpr; for (const q of [...names].sort((a, b) => Number(b.main) - Number(a.main))) { // two names never lie on each other: the greater one stays
+          if (q.text === RIM) q.at.set(0.72, 0.72, 0).transformDirection(v.camera.matrixWorld); // on the edge, from wherever one looks
+          const p = q.at.clone().multiplyScalar(r).add(at), n = p.clone().applyMatrix4(v.camera.matrixWorldInverse).applyMatrix4(v.camera.projectionMatrix), s = new THREE.Vector2((n.x * high * v.camera.aspect) / 2, (n.y * high) / 2), on = (q.main ? here : all) * (n.z < 1 ? this.clear(n.y) : 0), free = !placed.some((o) => Math.abs(o.y - s.y) < 17 && Math.abs(o.x - s.x) < 112); if (free && on > 0.02) placed.push(s); q.tag.put(q.text, p, eye, f.pixel * f.dpr, free ? on * 0.9 : 0); }
       },
       hide: () => { g.visible = false; for (const q of names) q.tag.sprite.visible = false; },
       dispose: () => { for (const q of names) q.tag.dispose(); g.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); g.removeFromParent(); },
@@ -182,15 +187,18 @@ class SizesRun implements ShowRun {
       // Out of the picture, or too small to see: not drawn at all.
       const seen = d > r * 1.02 && half > 0.4 && pos.angleTo(ahead) - Math.asin(min(1, wideOf * (t.sort === 'star' ? 1.6 : 1.05))) < corner, tag = this.tags[i];
       // It fades in from a point: a thing with fine lines in it would otherwise be a bright speck
-      if (!seen) { this.actors[i]?.hide(); tag.sprite.visible = false; return; } this.actors[i] ??= this.make(t); this.actors[i]!.put(pos.clone(), r, t.sort !== 'hole' ? smooth(1, 6, half) : l.i === i ? 1 - smooth(0.02, 0.5, l.go) : l.i + 1 === i ? smooth(0.5, 0.98, l.go) : 0, f, v);
-      const label = (low && i !== (l.go > 0.5 ? l.i + 1 : l.i) ? 0 : 1) * smooth(9, 20, half) * (1 - smooth(0.35, 0.6, wideOf)); tag.put(t.name, pos.clone().addScaledVector(up, -(r * (t.sort === 'cluster' ? 1.02 : 1.05) + 17 * px * d)), eye, px, label); });
+      if (!seen) { this.actors[i]?.hide(); tag.sprite.visible = false; return; } this.actors[i] ??= this.make(t); this.actors[i]!.put(pos.clone(), r, t.sort !== 'hole' ? smooth(1, 6, half) : l.i >= i ? smooth(1, 6, half) : l.i + 1 === i ? smooth(0.5, 0.98, l.go) : 0, f, v);
+      const label = (low && i !== (l.go > 0.5 ? l.i + 1 : l.i) ? 0 : 1) * smooth(9, 20, half) * (1 - smooth(0.35, 0.6, wideOf)); const under = pos.clone().addScaledVector(up, -(r * (t.sort === 'cluster' ? 1.02 : 1.05) + 17 * px * d)); tag.put(t.name, under, eye, px, label * this.clear(under.clone().applyMatrix4(v.camera.matrixWorldInverse).applyMatrix4(v.camera.projectionMatrix).y)); });
     this.rule(l.i, l.go, unit, off, up, f, px, tall); this.ahead(l.i, l.go <= 0, f, v);
   }
+
+  /** On a phone held upright the words stand in the lower part of the picture: no names there. `y`: height in the picture, -1 to 1. */
+  private clear(y: number): number { return upright() ? smooth(-0.62, -0.5, y) * (1 - smooth(0.84, 0.9, y)) : 1; }
 
   /** The ruler: Earth, the Sun or Earth's path, at the same scale, on the free side of what is looked at. */
   private rule(i: number, go: number, unit: number, off: THREE.Vector3, up: THREE.Vector3, f: Frame, px: number, tall: boolean): void {
     const q = RULERS[this.by], t = THINGS[i], R = this.rulers, show = go > 0 ? 1 - smooth(0, 0.15, go) : 1, r = q.r * unit, big = drawn(t) * unit; R.earth.group.visible = R.sun.group.visible = R.path.visible = false; this.mark.sprite.visible = false;
-    if (t.id === this.by || q.r > t.r * 0.8 || show < 0.02 || (this.by === 'path' && (t.sort === 'system' || t.sort === 'reach')) || t.r > 1e13) return; // among the stars nobody expects to see it: the panel has the number
+    if (this.alone || t.id === this.by || q.r > t.r * 0.8 || show < 0.02 || (this.by === 'path' && (t.sort === 'system' || t.sort === 'reach')) || t.r > 1e13) return; // among the stars nobody expects to see it: the panel has the number
     const pos = off.clone().addScaledVector(tall ? this.right : this.dir, tall ? big * 0.62 : big + max(r * 1.25, big * 0.14)); if (tall) pos.addScaledVector(this.up, -(big + max(r * 1.3, big * 0.16))); const d = pos.length(), half = r / d / px, body = show * smooth(0.6, 1.6, half);
     if (body > 0.01) { if (this.by === 'earth') R.earth.update(bare('earth'), { pos, k: 1, dist: d }, r, this.weather, body, f, 1.2); else if (this.by === 'sun') { R.sun.group.visible = true; const k = r / SUN_R; R.sun.update({ age: 4.6e9, phase: 'main', mass: 1, R: 1, L: 1, T: 5772, core: 0, wind: 0 }, { pos, k, dist: d / k }, f, { color: starColor(5772), spin: 0.3 }); } else { R.path.visible = true; R.path.position.copy(pos); R.path.scale.setScalar(r); R.path.material.opacity = 0.9 * body; } }
     const small = half < 1.6, words = this.mark.sprite; words.center.set(small && !tall ? 0 : 0.5, 0.5);
@@ -208,6 +216,6 @@ class SizesRun implements ShowRun {
 
 export const sizes: Show = {
   id: 'sizes', title: 'How big things are', line: 'From a dead star no wider than a city to everything that can be seen, side by side.',
-  needs: [{ id: 'by', label: 'Put next to it', kind: 'choice', value: 'earth', options: [{ value: 'earth', label: 'Earth' }, { value: 'sun', label: 'The Sun' }, { value: 'path', label: 'Earth’s path' }] }],
+  needs: [{ id: 'by', label: 'Put next to it', kind: 'choice', value: 'earth', options: [{ value: 'earth', label: 'Earth' }, { value: 'sun', label: 'The Sun' }, { value: 'path', label: 'Earth’s path' }, { value: 'none', label: 'Nothing' }] }],
   open: async (p, big) => new SizesRun(p, big),
 };

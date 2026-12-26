@@ -1,5 +1,6 @@
 // The sky from a ship that never stops pushing. All numbers come from physics/fast.ts: exact special relativity, and for the farthest trips the growth of space.
-// Real: where every star is seen, its colour and how much brighter or fainter it gets. Chosen for the eye: brightness is squeezed, as everywhere in this app.
+// Real: where every star is seen, its colour and how much brighter or fainter it gets. Chosen for the eye: brightness is squeezed, as everywhere in this app;
+// and through the long lens of a film the haze is made of faint stars whose places are by chance.
 // The stars are the ones seen from the Sun, all the way; the ship really leaves them behind. That is said on the screen.
 import * as THREE from 'three';
 import type { Params } from '../physics/experiments';
@@ -8,6 +9,8 @@ import type { Trip } from '../physics/fast';
 import { span } from '../physics/facts';
 import { starColor } from '../physics/star';
 import { fromRaDec, tint, type SkyExtra } from '../scene/sky';
+import { Tag } from '../scene/tag';
+import { upright } from '../screen';
 import type { Frame } from '../types';
 import type { Show, ShowRun, ShowStage, ShowView } from './show';
 
@@ -21,12 +24,21 @@ const WAY: Record<Where, THREE.Vector3> = { proxima: fromRaDec(217.4289, -62.679
 
 const FULL_V = `varying vec3 vD; void main(){ vec3 e = vec3((position.x + projectionMatrix[2][0]) / projectionMatrix[0][0], (position.y + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.); vD = e * mat3(viewMatrix); gl_Position = vec4(position.xy, 0., 1.); }`;
 // The Milky Way is light of countless stars: treated as a body that glows at 5,200 K. The thin circle holds the half of the sky that lay ahead at rest.
-const FULL_F = `precision highp float; ${FAST_GLSL} uniform samplerCube uSky; uniform float uOn, uRing, uPixel; varying vec3 vD;
-void main(){ vec3 v = normalize(vD); vec4 look = fastLook(v); vec4 a = fastGlow(5200. * look.w), b = fastGlow(5200.); vec3 c = texture(uSky, look.xyz).rgb * (a.rgb / b.rgb) * exp(clamp(a.a - b.a, -30., 1.6)); c = c / (1. + .5 * max(c.r, max(c.g, c.b)));
+const FULL_F = `precision highp float; ${FAST_GLSL} uniform samplerCube uSky; uniform float uOn, uRing, uPixel, uLens; varying vec3 vD;
+vec4 chance(vec3 p){ vec4 q = fract(vec4(p.xyzx) * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
+// The picture of the sky ends at a twentieth of a degree. Where a long lens stretches it beyond that, its haze is made of single faint stars. How the light changes them is real, their places are by chance.
+vec3 faint(vec3 dir, float D){ vec3 e = normalize(cross(uWay, vec3(0., 1., 0.))), n = cross(uWay, e), sum = vec3(0.); vec2 q = vec2(dot(dir, e), dot(dir, n)); float px = D * uPixel, first = ceil(log(4. * px / .0004) / log(2.4)), near = smoothstep(.6, 1.6, D) * min(9., D);
+  for (int m = 0; m < 5; m++) { float k = first + float(m), cell = .0004 * pow(2.4, k), wide = cell / px, on = smoothstep(4., 9., wide) * smoothstep(318., 170., wide), light = .011 * pow(wide / 20., 1.9) * near; vec2 g = floor(q / cell);
+    for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec2 at = g + vec2(i, j); vec4 h = chance(vec3(at + 511., k * 17. + 300.)); if (h.z > .6) continue; float r = length((at + h.xy) * cell - q) / px; if (r > 5.) continue;
+      vec4 a = fastGlow(mix(3400., 9500., h.w * h.w) * D); float f = light * (.3 + 2.2 * h.z * h.z), size = .72 + .6 * min(pow(f, .34), 1.6); sum += mix(vec3(1.), a.rgb, .85) * min(1.4 * pow(f, .38), 2.) * exp(-r * r / (size * size)) * on; } } return sum; }
+void main(){ vec3 v = normalize(vD); vec4 look = fastLook(v); vec4 a = fastGlow(5200. * look.w), b = fastGlow(5200.); float grain = 1.6 / float(textureSize(uSky, 0).x) / (look.w * uPixel), far = smoothstep(1.2, 3.5, grain); // pixels on the screen for one of the picture of the sky
+  float lens = smoothstep(1., 2.6, uLens); vec3 c = mix(texture(uSky, look.xyz).rgb, textureLod(uSky, look.xyz, 4.).rgb, far) * (a.rgb / b.rgb) * exp(clamp(a.a - b.a, -30., 1.6 + lens * (.6 * log(max(look.w, .6)) - 1.))); c = c / (1. + .5 * max(c.r, max(c.g, c.b))); if (lens > 0. && look.w > .5 && dot(look.xyz, uWay) < -.7) c += faint(look.xyz, look.w) * lens;
   float off = acos(clamp(dot(v, uWay), -1., 1.)), line = 1. - smoothstep(.4, 1.5, abs(off - uRing) / uPixel); c += vec3(.55, .72, 1.) * line * .24 * uOn; gl_FragColor = vec4(c, 1.); }`;
-const STAR_V = `precision highp float; ${FAST_GLSL} attribute float aMag, aT; uniform float uDpr, uCrowd; varying vec3 vC;
+const STAR_V = `precision highp float; ${FAST_GLSL} attribute float aMag, aT; uniform float uDpr, uPixel, uLens; varying vec3 vC;
 void main(){ FastStar s = fastStar(position, aT); vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * s.seen, 1.); gl_Position = p.xyww; float gain = max(s.color.r, max(s.color.g, s.color.b));
-  float f = pow(10., -.4 * (aMag - 1.)) * gain; vec3 hue = s.color / max(gain, 1e-30); gl_PointSize = min(1.5 + 3.4 * pow(f, .34), 20.) * uDpr; vC = mix(vec3(1.), hue, .8) * 1.25 * min(.95 * pow(f, .38) + .16 * smoothstep(0., .004, f), 3.) * uCrowd;
+  float f = pow(10., -.4 * (aMag - 1.)) * gain; vec3 hue = s.color / max(gain, 1e-30); float size = min(1.5 + 3.4 * pow(f, .34), 20.), sharp = max(min(size, 1.7), size / uLens); /* through a long lens a star stays a point, and gets brighter */
+  float crowd = clamp(pow(2. / (s.shift * uPixel) / 260., 1.1), .0015, 1.); /* thousands of points on one spot would only burn it out */
+  gl_PointSize = sharp * uDpr; vC = mix(vec3(1.), hue, .8) * 1.25 * min(.95 * pow(f, .38) + .16 * smoothstep(0., .004, f), 3.) * crowd * (size / sharp);
   if (f < 2e-6 || p.w <= 0.) gl_Position = vec4(2., 2., 2., 1.); }`;
 const STAR_F = `varying vec3 vC; void main(){ float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vC * exp(-r * r * 4.2) * smoothstep(1., .7, r), 1.); }`;
 // A sun: a disc when it is near enough to be one, else a point with a soft glow.
@@ -41,15 +53,15 @@ const heatOf = (r: number, b: number): number => { const q = b / r; let i = 0; w
 class FastRun implements ShowRun {
   readonly group = new THREE.Group(); seconds = 70; stages: ShowStage[] = []; bloom = 0.3;
   private go!: Trip; private way = WAY.proxima; private look = 'ahead'; private where: Where = 'proxima'; private bend = 1; private halt = ''; private kept: { at: number; say: ReturnType<ShowRun['words']> } | null = null;
-  private readonly u = { uWay: { value: new THREE.Vector3() }, uRush: { value: new THREE.Vector4() }, uLight: { value: null as THREE.Texture | null }, uSky: { value: null as THREE.Texture | null }, uDpr: { value: 1 }, uCrowd: { value: 1 }, uOn: { value: 0 }, uRing: { value: 1.57 }, uPixel: { value: 0.001 } };
-  private readonly sheet: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; private readonly stars: THREE.ShaderMaterial; private readonly done = new Set<THREE.BufferGeometry>(); private readonly points: THREE.Points[] = []; private readonly suns: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly u = { uWay: { value: new THREE.Vector3() }, uRush: { value: new THREE.Vector4() }, uLight: { value: null as THREE.Texture | null }, uSky: { value: null as THREE.Texture | null }, uDpr: { value: 1 }, uLens: { value: 1 }, uOn: { value: 0 }, uRing: { value: 1.57 }, uPixel: { value: 0.001 } };
+  private readonly sheet: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; private readonly stars: THREE.ShaderMaterial; private readonly done = new Set<THREE.BufferGeometry>(); private readonly points: THREE.Points[] = []; private readonly suns: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>; private readonly half = new Tag('#cfe0ff');
 
   constructor(p: Params) {
     const t = light(), tex = new THREE.DataTexture(t.data as Float32Array<ArrayBuffer>, t.n, 1, THREE.RGBAFormat, THREE.FloatType); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.needsUpdate = true; this.u.uLight.value = tex;
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: FULL_V, fragmentShader: FULL_F, uniforms: this.u, depthTest: false, depthWrite: false, transparent: true })); this.sheet.frustumCulled = false; this.sheet.renderOrder = 1; this.sheet.visible = false; this.group.add(this.sheet);
     this.stars = new THREE.ShaderMaterial({ vertexShader: STAR_V, fragmentShader: STAR_F, uniforms: this.u, ...ADD });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('aC', new THREE.BufferAttribute(new Float32Array(12), 4)); g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(6), 2));
-    this.suns = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SUN_V, fragmentShader: SUN_F, uniforms: this.u, ...ADD })); this.suns.frustumCulled = false; this.suns.renderOrder = 3; this.group.add(this.suns); this.set(p);
+    this.suns = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SUN_V, fragmentShader: SUN_F, uniforms: this.u, ...ADD })); this.suns.frustumCulled = false; this.suns.renderOrder = 3; this.group.add(this.suns, this.half.sprite); this.set(p);
   }
   set(p: Params): void {
     this.where = String(p.where) as Where; this.look = String(p.look); const g = Number(p.push), near = this.where === 'proxima'; this.go = trip(this.where, g, near); this.way = WAY[this.where]; this.bend = near ? 1 : 1.7; this.kept = null;
@@ -65,8 +77,12 @@ class FastRun implements ShowRun {
 
   update(at: number, _dt: number, f: Frame, v: ShowView): void {
     const m = this.go.at(this.ownAt(at)), x = min(m.x, 10), u = this.u, deg = (v.camera.fov * PI) / 180, extra = v.sky.userData as unknown as SkyExtra; u.uWay.value.copy(this.way); u.uRush.value.set(...rushUniform(x)); u.uDpr.value = f.dpr; u.uSky.value = v.sky;
-    const high = v.renderer.domElement.clientHeight || 900, perPx = (2 * tan(deg / 2)) / high; u.uPixel.value = perPx; u.uRing.value = angleSeen(PI / 2, m.x); this.sheet.visible = extra.stars.length > 0; u.uOn.value = smooth(0.04, 0.3, m.x) * smooth(3, 10, u.uRing.value / perPx);
-    u.uCrowd.value = clamp((u.uRing.value / perPx / 260) ** 1.1, 0.0015, 1); // thousands of points on one spot would only burn it out
+    const high = v.renderer.domElement.clientHeight || 900, perPx = (2 * tan(deg / 2)) / high; u.uPixel.value = perPx; u.uRing.value = angleSeen(PI / 2, m.x); this.sheet.visible = extra.stars.length > 0; u.uOn.value = smooth(0.04, 0.3, m.x) * smooth(3, 10, u.uRing.value / perPx) * (1 - smooth(4.3, 5.4, m.x)) /* gone before the oldest light begins to glow in its middle, also through a long lens */;
+    u.uLens.value = max(1, tan((v.camera.aspect < 0.8 ? 29 : 21) * PI / 180) / tan(deg / 2) / 2.5); // how long the lens of a film is
+    { // the thin circle says for some seconds what it is
+      const tall = upright(), R = u.uRing.value, a = tall ? PI / 2 : -0.35, E = v.camera.matrixWorld.elements, aside = new THREE.Vector3(E[0], E[1], E[2]).multiplyScalar(Math.cos(a)).addScaledVector(new THREE.Vector3(E[4], E[5], E[6]), Math.sin(a)); aside.addScaledVector(this.way, -aside.dot(this.way)).normalize();
+      const on = u.uOn.value * smooth(1.12, 1.3, m.x) * (1 - smooth(2.1, 2.45, m.x)) * (tall ? 1 - smooth(0.36, 0.4, R / perPx / high) : 1); this.half.put('Half of all the stars', this.way.clone().multiplyScalar(Math.cos(R)).addScaledVector(aside, Math.sin(R)).add(v.eye), v.eye, perPx, 0.95 * on); this.half.sprite.center.set(tall ? 0.5 : 1, tall ? 1.35 : 0.5);
+    }
     for (const g of extra.stars) if (!this.done.has(g)) {
       this.done.add(g); const c = g.attributes.aCol.array, n = g.attributes.aCol.count, T = new Float32Array(n); for (let i = 0; i < n; i++) T[i] = heatOf(c[3 * i], c[3 * i + 2]);
       const own = new THREE.BufferGeometry(); own.setAttribute('position', g.attributes.position); own.setAttribute('aMag', g.attributes.aMag); own.setAttribute('aT', new THREE.BufferAttribute(T, 1)); const p = new THREE.Points(own, this.stars); p.frustumCulled = false; p.renderOrder = 2; this.points.push(p); this.group.add(p);
@@ -104,7 +120,7 @@ class FastRun implements ShowRun {
     return { dist: 1, min: 1, max: 1, pitch: asin(clamp(b.y, -1, 1)), yaw: abs(b.x) + abs(b.z) < 1e-6 ? 0 : atan2(b.x, b.z) };
   }
   sky(): number { return 0; }
-  dispose(): void { this.sheet.geometry.dispose(); this.sheet.material.dispose(); this.stars.dispose(); for (const p of this.points) p.geometry.dispose(); this.suns.geometry.dispose(); this.suns.material.dispose(); this.u.uLight.value?.dispose(); this.group.removeFromParent(); }
+  dispose(): void { this.half.dispose(); this.sheet.geometry.dispose(); this.sheet.material.dispose(); this.stars.dispose(); for (const p of this.points) p.geometry.dispose(); this.suns.geometry.dispose(); this.suns.material.dispose(); this.u.uLight.value?.dispose(); this.group.removeFromParent(); }
 }
 
 

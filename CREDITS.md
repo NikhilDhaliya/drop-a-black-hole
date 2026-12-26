@@ -8,6 +8,7 @@ The code in this repository is under the MIT licence. Everything below keeps its
 | Pictures of the ground for impacts and for the Moon rocket | `public/tex/map-*` | NASA Blue Marble through [GIBS](https://gibs.earthdata.nasa.gov), [USGS The National Map](https://basemap.nationalmap.gov); each one in `docs/credits-impact.md` and `docs/credits-rocket.md` | public domain |
 | The Moon from close by | `public/tex/moon-4k`, `moon-slope` | NASA [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720), from the Lunar Reconnaissance Orbiter | public domain |
 | Stars in the sky | `public/data/stars.bin`, `stars-faint.bin` | [HYG Database](https://codeberg.org/astronexus/hyg) 4.1 by David Nash | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Cut down to the brighter stars and turned to the plane of Earth's orbit. |
+| Voice and music of the films | `public/films` | Made with [ElevenLabs](https://elevenlabs.io): a ready-made computer voice (George) and Eleven Music. No known narrator was imitated. | Not under the MIT licence, and not in this repository: only the page itself plays them. Without them a film runs with written words. |
 | Star clusters round the Milky Way | `CLUSTERS` in `src/scene/galaxy.ts` | [Catalogue of globular clusters](https://physics.mcmaster.ca/~harris/mwgc.dat) by William E. Harris, McMaster University: Harris 1996, AJ, 112, 1487 (2010 edition) | Its own terms, not MIT: free for everybody; whoever passes the data on must name this website as the source and may not charge a fee for it. Cut down to four numbers for each cluster. |
 | Where the planets start | numbers in `src/physics/world.ts` | [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/), JPL Solar System Dynamics | No licence stated |
 | [Astronomy Engine](https://github.com/cosinekitty/astronomy) | Jupiter's moons, and dates far from today | Copyright (c) Don Cross | MIT, in the words given below |
@@ -20,7 +21,7 @@ The code in this repository is under the MIT licence. Everything below keeps its
 The papers behind the physics, what was simplified, and where science itself is not sure: `docs/credits-star.md` (how stars live
 and die), `docs/credits-world.md` (gravity and the experiments), `docs/credits-hole.md` (black holes), `docs/credits-starlook.md` (how stars and
 explosions are drawn), `docs/credits-ui.md` (numbers in the words),
-`docs/credits-places.md` and `docs/credits-galaxy.md` (real places), `docs/credits-build.md` (own systems), and one file for each show under
+`docs/credits-places.md` and `docs/credits-galaxy.md` (real places), `docs/credits-build.md` (own systems), `docs/credits-films.md` (every line the narrator says), `docs/credits-sounds.md` (the sounds), `docs/credits-wreck.md` (Earth torn apart by the 1 cm black hole), and one file for each show under
 "See it happen": `docs/credits-cosmos.md`, `-sizes`, `-drop`, `-ring`, `-planets`, `-storm`, `-impact`, `-fall`, `-shred`, `-merge`, `-magnetar`, `-hawking`, `-fast`, `-collide`, `-rocket`, `-clocks`, `-shell`, `-others`. Today's puzzle: `docs/daily.md`.
 On the page itself all of this stands under "Where the numbers come from", with links.
 

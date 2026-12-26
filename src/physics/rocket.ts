@@ -272,6 +272,8 @@ export const reach = (c: Climb, R: Rocket): number => (c.three ? max(0, (R.three
 export interface Mark { at: number; t: number }
 export interface Told { clock: string; now: string; sure: 'predicted'; basis: string; facts: { label: string; value: string; note?: string }[] }
 export type Part = 'pad' | 'first' | 'upper' | 'orbit' | 'burn' | 'way' | 'moon' | 'back' | 'end';
+/** Where on the timeline the whole of Earth is in the picture and the ship goes round it. */
+export const ROUND: readonly [number, number] = [0.437, 0.468];
 export class Story {
   readonly T: Trip; readonly marks: Mark[]; readonly stages: { at: number; label: string; when?: string }[] = []; readonly news: { at: number; when: string; text: string }[] = []; private readonly slope: number[] = [];
   /** Places on the timeline: the first stage drops, the orbit is reached, the burn begins and ends, the Moon comes near, it is over. */
@@ -281,9 +283,9 @@ export class Story {
     if (T.end === 'air') { sep = 2; ring = 2; done = 0.44; m.push([0.2, c.one.t - 4], [0.27, c.one.t + 8], [done, T.over], [1, T.over + 30]); }
     else if (T.end === 'sea') { ring = 2; done = 0.56; const last = c.path.to; if (last > o.end + 60) m.push([0.27, o.end - 4], [0.3, o.end + 14], [0.4, last], [done, max(last + 5, T.over)], [1, max(last + 5, T.over) + 60]); else { sep = last > o.end ? 0.285 : 2; m.push([0.3, last], [done, max(last + 5, T.over)], [1, max(last + 5, T.over) + 60]); } }
     else {
-      m.push([0.27, o.end - 4], [0.3, o.end + 14], [0.39, c.three!.t], [0.41, c.three!.t + 90]);
+      m.push([0.27, o.end - 4], [0.3, o.end + 14], [0.39, c.three!.t], [0.41, c.three!.t + 90], [ROUND[0], c.three!.t + 280]); // while the camera draws back, the ship hardly moves
       if (!T.go) { done = 0.6; m.push([done, c.three!.t + 3.2 * 5300], [1, c.three!.t + 5 * 5300]); }
-      else { go = 0.495; gone = 0.567; m.push([0.49, T.go.on - 60], [gone, T.go.off + 60]); if (close || T.top.t > T.go.off + 14 * HOURS) m.push([0.603, T.go.off + 1.6 * HOURS]);
+      else { go = 0.495; gone = 0.567; m.push([ROUND[1], T.go.on - 300], [0.49, T.go.on - 60], [gone, T.go.off + 60]); if (close || T.top.t > T.go.off + 14 * HOURS) m.push([0.603, T.go.off + 1.6 * HOURS]);
         if (T.end === 'short' && (!close || p!.d > NEAR)) { near = 0.76; m.push([near, T.top.t], [done, T.over], [1, T.over + 60]); }
         else if (T.end === 'hit') { near = 0.735; past = 2; done = 0.82; m.push([near, T.over - 4 * HOURS], [done, T.over], [1, T.over + 2]); }
         else { near = 0.735; past = 0.875; m.push([near, p!.t - 5 * HOURS], ...(p!.d >= 9e6 ? [[0.805, p!.t]] : p!.dark && p!.behind && p!.dark[1] > p!.t && p!.dark[1] < p!.t + 9000 ? [[0.775, p!.t - 2100], [0.812, p!.dark[1] - 120], [0.848, p!.dark[1] + 700]] /* time to see Earth come up */ : [[0.775, p!.t - 2100], [0.845, p!.t + 2700]]) as [number, number][], [past, p!.t + 5.5 * HOURS], [done, max(T.over, p!.t + 12 * HOURS)], [1, max(T.over, p!.t + 12 * HOURS) + 60]); } }

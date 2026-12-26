@@ -1,0 +1,113 @@
+// Sources: docs/credits-films.md.
+import { eventFilm, type Hold, type Stand } from '../film.ts';
+
+// The whole way of the camera, in the event's own units: `far` AU from what the event looks at, yaw and pitch as they are.
+const free = (from: number, to: number, target?: [number, number, number]): Hold => ({ from, to, soft: 0.1, dist: 1, yaw: 0, pitch: 0, ...(target ? { target } : {}) });
+const HOLDS: Hold[] = [free(0, 15.4), free(15.4, 21.8, [0.1, 0, 0]), free(21.8, 80)];
+const STAND: Stand[] = [
+  // round the star, until the hole stands beside it
+  { t: 0, far: 0.034, yaw: 3.7, pitch: 0.03 },
+  { t: 4, far: 0.032, yaw: 4.1, pitch: 0.05 },
+  { t: 8, far: 0.034, yaw: 4.7, pitch: 0.09 },
+  { t: 12, far: 0.036, yaw: 5.05, pitch: 0.12 },
+  { t: 15.3, far: 0.037, yaw: 5.2, pitch: 0.13 },
+  // both at their true sizes
+  { t: 15.4, far: 1.4, yaw: 2.7, pitch: 0.17 },
+  { t: 18.5, far: 1.16, yaw: 2.87, pitch: 0.16 },
+  { t: 21.7, far: 0.9, yaw: 3.03, pitch: 0.14 },
+  // beside the star past the hole, then above the gas
+  { t: 21.8, far: 0.036, yaw: 0.4, pitch: 0.12 },
+  { t: 23, far: 0.037, yaw: 0.72, pitch: 0.12 },
+  { t: 24, far: 0.039, yaw: 1.02, pitch: 0.12 },
+  { t: 25, far: 0.043, yaw: 1.36, pitch: 0.12 },
+  { t: 26, far: 0.049, yaw: 1.7, pitch: 0.12 },
+  { t: 27, far: 0.058, yaw: 2.02, pitch: 0.13 },
+  { t: 28, far: 0.073, yaw: 2.3, pitch: 0.17 },
+  { t: 29, far: 0.092, yaw: 2.5, pitch: 0.26 },
+  { t: 30, far: 0.118, yaw: 2.6, pitch: 0.42 },
+  { t: 31, far: 0.155, yaw: 2.61, pitch: 0.62 },
+  { t: 32, far: 0.2, yaw: 2.57, pitch: 0.8 },
+  { t: 33, far: 0.26, yaw: 2.5, pitch: 0.94 },
+  { t: 34, far: 0.34, yaw: 2.43, pitch: 1.02 },
+  { t: 35, far: 0.44, yaw: 2.38, pitch: 1.05 },
+  { t: 36, far: 0.57, yaw: 2.35, pitch: 1.03 },
+  { t: 37, far: 0.75, yaw: 2.33, pitch: 0.97 },
+  { t: 38, far: 0.98, yaw: 2.33, pitch: 0.89 },
+  { t: 40, far: 1.7, yaw: 2.4, pitch: 0.72 },
+  { t: 42, far: 3.4, yaw: 2.5, pitch: 0.55, aim: 0.98 },
+  { t: 44, far: 8.6, yaw: 2.66, pitch: 0.43, aim: 0.86 }, // back, until the hole that it falls to is in the picture
+  { t: 45.5, far: 17, yaw: 2.78, pitch: 0.38, aim: 0.77 },
+  { t: 47, far: 27, yaw: 2.88, pitch: 0.34, aim: 0.81 },
+  { t: 48.5, far: 38, yaw: 2.97, pitch: 0.31, aim: 0.9 },
+  { t: 50.5, far: 47, yaw: 3.055, pitch: 0.28, aim: 0.92 },
+  { t: 51.5, far: 41.5, yaw: 3.085, pitch: 0.262, aim: 0.8 },
+  { t: 52.5, far: 31, yaw: 3.11, pitch: 0.24, aim: 0.95 },
+  { t: 53.6, far: 18, yaw: 3.13, pitch: 0.21 },
+  { t: 54.7, far: 8.4, yaw: 3.13, pitch: 0.17 },
+  { t: 55.9, far: 3.8, yaw: 3.13, pitch: 0.125 },
+  { t: 57, far: 2.2, yaw: 3.12, pitch: 0.1 },
+  { t: 58, far: 1.6, yaw: 3.1, pitch: 0.105 },
+  { t: 60, far: 1.2, yaw: 3.06, pitch: 0.135 },
+  { t: 64, far: 1.12, yaw: 2.92, pitch: 0.26 },
+  { t: 68, far: 1, yaw: 2.75, pitch: 0.42 }, // over the rings, then back into the dark
+  { t: 73, far: 1.35, yaw: 2.68, pitch: 0.34 },
+  { t: 80, far: 2.6, yaw: 2.86, pitch: 0.1 },
+];
+
+// A phone held upright: the hole above the star, and later the gas from the bottom to the top
+const TALL: Stand[] = [
+  { t: 0, far: 0.04, yaw: 4.1, pitch: 0.1 },
+  { t: 4, far: 0.038, yaw: 4.45, pitch: 0.17 },
+  { t: 8, far: 0.04, yaw: 4.98, pitch: 0.28 },
+  { t: 12, far: 0.042, yaw: 5.16, pitch: 0.3 },
+  { t: 15.3, far: 0.043, yaw: 5.31, pitch: 0.3 },
+  { t: 15.4, far: 2, yaw: 2.45, pitch: 0.3 },
+  { t: 18.5, far: 1.6, yaw: 2.65, pitch: 0.3 },
+  { t: 21.7, far: 1.25, yaw: 2.88, pitch: 0.28 },
+  { t: 21.8, far: 0.048, yaw: -0.2, pitch: 0.28 },
+  { t: 23, far: 0.05, yaw: 0.25, pitch: 0.29 },
+  { t: 24, far: 0.053, yaw: 0.62, pitch: 0.3 },
+  { t: 25, far: 0.058, yaw: 1, pitch: 0.3 },
+  { t: 26, far: 0.066, yaw: 1.4, pitch: 0.3 },
+  { t: 27, far: 0.078, yaw: 1.8, pitch: 0.31 },
+  { t: 28, far: 0.095, yaw: 2.16, pitch: 0.37 },
+  { t: 29, far: 0.118, yaw: 2.43, pitch: 0.48 },
+  { t: 30, far: 0.15, yaw: 2.6, pitch: 0.62 },
+  { t: 31, far: 0.19, yaw: 2.71, pitch: 0.78, aim: 1.02 },
+  { t: 32, far: 0.24, yaw: 2.79, pitch: 0.91, aim: 1.03 },
+  { t: 34, far: 0.38, yaw: 2.92, pitch: 1.05, aim: 1.05 },
+  { t: 36, far: 0.64, yaw: 3.12, pitch: 1.08, aim: 1.05 },
+  { t: 38, far: 1.15, yaw: 3.42, pitch: 1.07, aim: 1.05 },
+  { t: 40, far: 2.2, yaw: 3.76, pitch: 1.05, aim: 1.05 },
+  { t: 42, far: 4.3, yaw: 4.04, pitch: 1.02, aim: 1.05 },
+  { t: 44, far: 10, yaw: 4.24, pitch: 1, aim: 1.02 },
+  { t: 45.5, far: 20, yaw: 4.34, pitch: 0.98, aim: 0.91 },
+  { t: 47, far: 31, yaw: 4.42, pitch: 0.97, aim: 0.9 },
+  { t: 48.5, far: 43, yaw: 4.5, pitch: 0.95, aim: 0.9 },
+  { t: 50.5, far: 53, yaw: 4.56, pitch: 0.9, aim: 0.9 },
+  { t: 52.5, far: 38, yaw: 4.36, pitch: 0.74, aim: 0.95 },
+  { t: 53.6, far: 22, yaw: 4.13, pitch: 0.6 },
+  { t: 54.7, far: 11.5, yaw: 3.88, pitch: 0.45 },
+  { t: 55.9, far: 6, yaw: 3.62, pitch: 0.31 },
+  { t: 57, far: 4, yaw: 3.41, pitch: 0.22 },
+  { t: 58, far: 3, yaw: 3.27, pitch: 0.18 },
+  { t: 60, far: 2.2, yaw: 3.1, pitch: 0.16 },
+  { t: 64, far: 2.1, yaw: 2.96, pitch: 0.2 },
+  { t: 67.5, far: 2, yaw: 2.87, pitch: 0.235 },
+  { t: 73, far: 2.9, yaw: 2.94, pitch: 0.17 },
+  { t: 80, far: 5.5, yaw: 3.12, pitch: 0.09 },
+];
+
+export default eventFilm({
+  id: 'shred', title: 'A star torn apart', sub: 'A star like the Sun passes a black hole of one million Suns', seconds: 80,
+  lines: [
+    { from: 4.6, to: 14, say: 'This star is a twin of our Sun. Ahead of it lies a black hole of a million Suns, in a space only four times as wide as the star itself.' },
+    { from: 16.8, to: 20.7, say: 'Left alone, it would shine for at least five billion years more.' },
+    { from: 34.5, to: 35.8, say: 'It took about an hour.' },
+    { from: 37.5, to: 49.4, say: 'Half the gas will never return. The rest falls back, and within a month it crashes into itself and shines like tens of billions of Suns. Exactly how is not yet understood.' },
+    { from: 57, to: 63, say: 'From Earth it is a new point of light in a far galaxy. Over a hundred have been caught.' },
+    { from: 64.6, to: 73.6, say: 'A black hole a thousand times heavier swallows such a star whole, with hardly a flicker. The biggest eat suns like this in the dark.' },
+  ],
+  time: [[0, 0], [4.6, 0.02], [15.4, 0.097], [21.8, 0.155], [24.4, 0.176], [26.5, 0.19], [28.6, 0.2075], [29.8, 0.2215], [30.4, 0.232], [34.5, 0.3], [37.5, 0.35], [44, 0.475], [50.8, 0.6], [57, 0.69], [70, 0.8], [80, 0.88]],
+  stand: STAND, holds: HOLDS, cuts: [15.4, 21.8], tall: { stand: TALL },
+});

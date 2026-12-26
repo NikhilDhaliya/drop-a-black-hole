@@ -67,6 +67,7 @@ export const POLE = { lat: 80.8, lon: -72.8 }; // Earth's magnetic axis, 2025 (I
 export const CITIES: Record<string, { name: string; lat: number; lon: number; mag: number }> = {
   delhi: { name: 'Delhi', lat: 28.61, lon: 77.21, mag: 24.9 }, tokyo: { name: 'Tokyo', lat: 35.68, lon: 139.69, mag: 29.8 }, london: { name: 'London', lat: 51.51, lon: -0.13, mag: 47.7 },
   newyork: { name: 'New York', lat: 40.71, lon: -74.01, mag: 49.1 }, sydney: { name: 'Sydney', lat: -33.87, lon: 151.21, mag: -43.7 }, tromso: { name: 'Tromsø', lat: 69.65, lon: 18.96, mag: 67.2 },
+  havana: { name: 'Havana', lat: 23.13, lon: -82.38, mag: 33.7 },
 };
 /** Latitude counted from the straight magnetic axis, degrees. */
 export function magnetic(lat: number, lon: number): number { return asin(sin(lat * RAD) * sin(POLE.lat * RAD) + cos(lat * RAD) * cos(POLE.lat * RAD) * cos((lon - POLE.lon) * RAD)) / RAD; }

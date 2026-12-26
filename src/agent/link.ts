@@ -113,7 +113,7 @@ export function connect(lab: Lab): void {
     return { ...answer(), waited: { until, years: Number(w.years.toPrecision(6)), seconds: Math.round(w.seconds * 10) / 10 } };
   }
   async function carry(o: Order): Promise<Result> {
-    const w = o.with ?? {};
+    const w = o.with ?? {}; if (!['state', 'picture', 'caption', 'wait'].includes(o.do)) lab.endFilm(); // whatever an agent does next, it does without the film
     switch (o.do) {
       case 'state': return answer(w.body === undefined || w.body === null ? undefined : findBody(page, w.body).id);
       case 'look': return look(w);

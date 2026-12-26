@@ -6,20 +6,15 @@ import * as THREE from 'three';
 import type { Params } from '../physics/experiments';
 import { cannot, makeMerger, realEvents, rippleGlsl, timeline } from '../physics/merge';
 import type { Kind, Merger, MergerSpec, Sound } from '../physics/merge';
-import { GALACTIC_CENTRE, GALACTIC_NORTH } from '../scene/sky';
+import { GALACTIC_CENTRE } from '../scene/sky';
 import type { Frame } from '../types';
 import type { Show, ShowRun, ShowStage, ShowView } from './show';
 
 const { min, max, abs } = Math;
 const clamp = (x: number, a = 0, b = 1): number => min(b, max(a, x));
 const EDGE = 2.95325; // km: edge radius of one Sun
-const PITCH = 0.36;
-/** Look down on the orbit so that the Milky Way stands right behind the pair: its light then draws their edges. */
-const YAW = ((): number => {
-  const from = Math.atan2(-GALACTIC_CENTRE.x, -GALACTIC_CENTRE.z); let best = from, least = 9;
-  for (let i = -60; i <= 60; i++) { const y = from + i * 0.02, c = Math.cos(PITCH); const off = abs(-(Math.sin(y) * c * GALACTIC_NORTH.x + Math.sin(PITCH) * GALACTIC_NORTH.y + Math.cos(y) * c * GALACTIC_NORTH.z)); if (off < least) { least = off; best = y; } }
-  return best;
-})();
+/** A little above the plane of the orbit, with the middle of the Milky Way almost right behind the pair: its light is bent into a ring round them and draws their edges. */
+const YAW = Math.atan2(-GALACTIC_CENTRE.x, -GALACTIC_CENTRE.z) - 0.087, PITCH = 0.24;
 const N = 2048, REACH = 150; // points of the wave strip, and how far out the surface goes
 
 const SHEET_V = `varying vec3 vD; void main(){ vec3 e = vec3((position.x + projectionMatrix[2][0]) / projectionMatrix[0][0], (position.y + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.); vD = e * mat3(viewMatrix); gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -28,11 +23,11 @@ const BEND = `
 uniform vec4 uHole[2]; uniform vec3 uBulge; uniform vec3 uUp;
 float turnBy(float b){ float x = max(b / 2.598 - 1., 1e-4); float near = -log(x) - .4002, wide = 2. / b + 2.945 / (b * b) + 5.2 / (b * b * b); return mix(max(near, wide), wide, smoothstep(.15, .9, x)); }
 /** xyz: where on the sky the light comes from; w: 0 where a hole is in the way. */
-vec4 bend(vec3 d){ vec3 o = d; float open = 1.;
+vec4 bend(vec3 d){ vec3 o = vec3(0.); float open = 1.;
   for (int i = 0; i < 2; i++) { float R = uHole[i].w; if (R <= 0.) continue; vec3 c = uHole[i].xyz; float along = dot(c, d); vec3 off = c - d * along; float b = length(off); if (along < 0. && b > R) continue;
     float r = R; if (uBulge.z > 0.) { vec3 n = off / max(b, 1e-6); vec3 e = normalize(vec3(cos(uBulge.x), 0., -sin(uBulge.x))); float q = dot(n, e); r *= 1. + uBulge.z * (2. * q * q - 1.); }
-    float soft = max(fwidth(b), 1e-6); open *= smoothstep(-.6, .6, (b - 2.598 * r) / soft); float far = length(c); o += off / max(b, 1e-6) * min(turnBy(b / r), 2.6) * -1. * smoothstep(0., .3, along / far); }
-  return vec4(normalize(o), open); }`;
+    float soft = max(fwidth(b), 1e-6); open *= smoothstep(-.6, .6, (b - 2.598 * r) / soft); float far = length(c); o += off / max(b, 1e-6) * min(turnBy(b / r), 2.6) * smoothstep(0., .3, along / far); }
+  float a = length(o); return vec4(a > 1e-5 ? d * cos(a) + o * (sin(a) / a) : d, open); } // followed back from the eye, light bends towards a hole`;
 const SKY_F = `precision highp float; uniform samplerCube uSky; uniform float uOn; varying vec3 vD; ${BEND}
 void main(){ vec4 q = bend(normalize(vD)); gl_FragColor = vec4(texture(uSky, q.xyz).rgb * uOn * q.w, 1.); }`;
 const STAR_V = `attribute vec3 aCol; attribute float aMag; uniform float uDpr, uOn; uniform vec4 uHole[2]; varying vec3 vC;
@@ -70,7 +65,7 @@ const ago = (t: number): string => {
 
 class MergeRun implements ShowRun {
   readonly group = new THREE.Group(); title = ''; seconds = 62; stages: ShowStage[] = []; bloom = 0.42; hear?: ShowRun['hear'];
-  private g!: Merger; private line!: ReturnType<typeof timeline>; private km = 1; private stars = false; private from = -1;
+  private g!: Merger; private line!: ReturnType<typeof timeline>; private km = 1; private stars = false; private from = -1; private on = 0;
   private readonly strip = new THREE.DataTexture(new Float32Array(N * 2), N, 1, THREE.RGFormat, THREE.FloatType);
   private readonly u = {
     uSky: { value: null as THREE.Texture | null }, uOn: { value: 0 }, uDpr: { value: 1 }, uHole: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uBulge: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3(0, 1, 0) },
@@ -109,7 +104,7 @@ class MergeRun implements ShowRun {
 
   shape(at: number): { h: number; color: string } { const s = this.g.at(this.t(at)); const top = this.g.at(0).strength; return { h: clamp(s.strength / top, 0.015), color: s.joined ? '#ff9a4d' : '#7ea6ff' }; }
   update(at: number, _dt: number, f: Frame, v: ShowView): void {
-    const g = this.g, t = this.t(at), s = g.at(t), u = this.u, K = this.km; u.uSky.value = v.sky; u.uDpr.value = f.dpr; u.uOn.value = min(1, u.uOn.value + f.dt * 1.5);
+    const g = this.g, t = this.t(at), s = g.at(t), u = this.u, K = this.km; u.uSky.value = v.sky; u.uDpr.value = f.dpr; this.on = min(1, this.on + f.dt * 1.5); u.uOn.value = this.on * 1.5; // the eye is used to the dark: only the sky behind them shows where the holes are
     const extra = v.sky.userData as { stars?: THREE.BufferGeometry[] }; this.points.forEach((p, i) => { p.geometry = extra.stars?.[i] ?? this.none; });
     const put = (q: readonly number[]): THREE.Vector3 => new THREE.Vector3(q[0] / K, q[2] / K, -q[1] / K); const a = put(s.a), b = put(s.b); const rel = (q: THREE.Vector3): THREE.Vector3 => q.clone().sub(v.eye).multiplyScalar(v.k);
     const whole = !this.stars && g.end.known ? g.end.radius / K : 0; const r1 = g.radiusA / K, r2 = g.radiusB / K;

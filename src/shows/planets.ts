@@ -29,7 +29,8 @@ float body(vec3 p, float r){ float s = uThick * pow(r / 5., -.75) * exp(-pow(r /
   return s * max(.08, .16 + 1.1 * n + 1.3 * (m - .5) + .3 * m); }
 void main(){ vec3 d = normalize(vP - uCam); float A = dot(d.xy, d.xy), B = dot(uCam.xy, d.xy), C = dot(uCam.xy, uCam.xy) - uR * uR, D = B * B - A * C; if (D <= 0. || uThick < 1e-3) discard;
   float q = sqrt(D), t0 = max(0., (-B - q) / A), t1 = (-B + q) / A; if (t1 <= 0.) discard;
-  float mid = clamp(-uCam.z / (abs(d.z) < 1e-4 ? 1e-4 : d.z), t0, t1), r0 = clamp(length((uCam + d * mid).xy), .3, uR), w = min(3.4 * high(r0) / max(abs(d.z), .03), uR); t0 = max(t0, mid - w); t1 = min(t1, mid + w);
+  float mid = clamp(-uCam.z / (abs(d.z) < 1e-4 ? 1e-4 : d.z), t0, t1), r0 = clamp(length((uCam + d * mid).xy), .3, uR), w = min(3.4 * high(r0) / max(abs(d.z), .03), uR);
+  if (uCam.z * d.z > 0.) { t1 = min(t1, max(t0 + 1e-3, (3.4 * high(uR) - abs(uCam.z)) / max(abs(d.z), 1e-4))); mid = t1; r0 = clamp(length((uCam + d * mid).xy), .3, uR); t0 = max(t0, t1 - uR); } /* above the horizon: the haze towards its far edge */ else { t0 = max(t0, mid - w); t1 = min(t1, mid + w); }
   float ds = (t1 - t0) / float(STEPS), j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), through = 1.; vec3 col = vec3(0.);
   float surf = body(uCam + d * mid, r0); if (abs(d.z) > .3 && surf < 2e-3 && r0 > 1.) discard;
   for (int i = 0; i < STEPS; i++) { vec3 p = uCam + d * (t0 + (float(i) + j) * ds); float r = length(p.xy); if (r > uR || r < .2) continue; float h = high(r), v = p.z / h, g = exp(-.5 * v * v); float s = abs(r - r0) < .12 * r0 ? surf : body(p, r); float rho = s / (h * 2.5) * g; if (rho < 1e-4) continue;
@@ -65,7 +66,7 @@ const WORLD_F = `precision highp sampler3D; varying vec3 vSun; varying vec4 vMad
 void main(){ vec2 q = (gl_PointCoord - .5) * vec2(2., -2.) * (vPx * 1.9 + 1.) / vPx; float r = length(q), heat = vMade.w, aa = 1.2 / vPx; float cover = smoothstep(1. + aa, 1. - aa, r); vec3 halo = (vec3(1., .36, .1) * heat * .9 + vec3(1., .5, .25) * vMade.y * .16) * exp(-max(0., r - .9) * 3.6) * smoothstep(1.9, 1.2, r);
   vec3 n = vec3(q, sqrt(max(0., 1. - min(1., r * r)))); float day = max(0., dot(n, vSun)); vec3 s = n * .16 + vSeed; float a = texture(uNoise, s).b, b = texture(uNoise, s * 3.1).a, t = clamp(.5 + (a - .5) * 1.1 + (b - .5) * .7, 0., 1.);
   vec3 rock = mix(vec3(.34, .25, .19), vec3(.78, .62, .47), t), ice = mix(vec3(.45, .56, .66), vec3(.92, .96, 1.), t); float band = .5 + .5 * sin(n.y * 13. + (a - .5) * 5. + vSeed * 9.); vec3 gas = mix(vec3(.68, .48, .32), vec3(.96, .86, .7), band);
-  vec3 skin = mix(mix(rock, ice, vMade.x), gas, vMade.y), lava = vec3(1.9, .55, .12) * (.35 + 1.2 * smoothstep(.42, .7, t)); vec3 col = skin * (uStar * (day * 1.75 + .05)) + lava * heat * 1.3; col += vec3(.45, .65, 1.) * vMade.z * pow(1. - n.z, 2.5) * day;
+  vec3 skin = mix(mix(rock, ice, vMade.x), gas, vMade.y), lava = vec3(1.9, .55, .12) * (.35 + 1.2 * smoothstep(.42, .7, t)); vec3 col = skin * (uStar * (day * 1.75 + .16)) + lava * heat * 1.3; col += vec3(.45, .65, 1.) * vMade.z * pow(1. - n.z, 2.5) * day;
   gl_FragColor = vec4(col * cover + halo * (1. - cover), cover); }`;
 const LINE_V = `attribute float aA; uniform float uSame; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`;
 const LINE_F = `varying float vA; void main(){ gl_FragColor = vec4(vec3(.62, .74, 1.) * vA, 1.); }`;
@@ -109,6 +110,7 @@ class PlanetsRun implements ShowRun {
   }
   /** How far the story is worked out, 0 to 1. */
   private ready = 1;
+  whole(): boolean { return this.ready >= 1; }
   private take(run: PlanetRun): void {
     this.run = run; this.ready = run.ready >= run.time.length ? 1 : (run.ready - 2) / (run.time.length - 1); this.skies = new Sky(run, ROUNDS); this.words3 = null; const put = (t: number): number => placeOf(run, t), m = run.opts.star, T = 5772 * m ** 0.55, c = starColor(T); this.color.set(...c);
     this.gone = put(run.opts.gas); this.giant = put(run.events.find((e) => e.kind === 'giant')?.t ?? NaN); this.disc.material.uniforms.uSeed.value = (run.opts.seed * 0.377) % 1;
@@ -133,19 +135,19 @@ class PlanetsRun implements ShowRun {
       if (at >= x.at) {
         const age = (at - x.at) * this.seconds, m = (x.e.m1 ?? 0) + (x.e.m2 ?? 0); this.struck.set(x.e.id, max(this.struck.get(x.e.id) ?? 0, exp(-age / 3.2)));
         if (age < 1.6) flash.push(P[3 * i], P[3 * i + 1], P[3 * i + 2], (age < 0.06 ? age / 0.06 : exp(-(age - 0.06) * 3.2)) * clamp(0.45 + 0.4 * m ** 0.4, 0, 1.5));
-        if (age < 6 && shard < SHARDS) { const r = 4 * (ROWS - 1 - shard++), q = r + 4 * ROWS, e = 6 * i; o[r] = s.a[i]; o[r + 1] = el[e + 1]; o[r + 2] = el[e + 2]; o[r + 3] = max(1e-3, age * 0.33); o[q] = el[e + 3]; o[q + 1] = el[e + 4]; o[q + 2] = el[e + 5] % (2 * PI); o[q + 3] = smooth(0.05, 0.4, s.ice[i]); }
+        if (age < 6 && shard < SHARDS && s.gas[i] < 0.3) { /* a giant swallows what falls into it: no rubble */  const r = 4 * (ROWS - 1 - shard++), q = r + 4 * ROWS, e = 6 * i; o[r] = s.a[i]; o[r + 1] = el[e + 1]; o[r + 2] = el[e + 2]; o[r + 3] = max(1e-3, age * 0.33); o[q] = el[e + 3]; o[q + 1] = el[e + 4]; o[q + 2] = el[e + 5] % (2 * PI); o[q + 3] = smooth(0.05, 0.4, s.ice[i]); }
       }
     }
     this.orbitTex.needsUpdate = true;
     // The worlds, far ones first, and the lines of the heaviest.
     const all: number[] = []; for (let i = 0; i < s.n; i++) if (!s.small[i] && s.mass[i] > 0.008) all.push(i); all.sort((a, b) => s.mass[b] - s.mass[a]); all.length = min(all.length, BODIES); const eye = new THREE.Vector3().copy(v.eye), far = (i: number): number => hypot(s.pos[3 * i] - eye.x, s.pos[3 * i + 1] + eye.z, s.pos[3 * i + 2] - eye.y);
     const L = this.lines.geometry.attributes, lp = (L.position as THREE.BufferAttribute).array as Float32Array, la = (L.aA as THREE.BufferAttribute).array as Float32Array; la.fill(0); let q = 0;
-    for (const i of all.slice(0, LINES)) { const b = 0.2 * clamp(0.25 + 0.5 * s.mass[i] ** 0.3) * smooth(0.03, 0.12, at) * (s.e[i] > 0.6 ? 0.4 : 1); s.ring(i, LINE, this.ring); for (let k = 0; k < LINE - 1; k++, q += 2) { lp.set(this.ring.subarray(3 * k, 3 * k + 6), 3 * q); la[q] = b * (0.35 + 0.65 * k / LINE); la[q + 1] = b * (0.35 + (0.65 * (k + 1)) / LINE); } } (L.position as THREE.BufferAttribute).needsUpdate = (L.aA as THREE.BufferAttribute).needsUpdate = true;
+    for (const i of all.slice(0, LINES)) { const b = 0.2 * clamp(0.25 + 0.5 * s.mass[i] ** 0.3) * smooth(0.03, 0.12, at) * (s.e[i] > 0.6 ? (s.e[i] > 0.88 && s.mass[i] > 0.05 ? 1.6 : 0.4) : 1); /* a body on its way out for good has a bright line */ s.ring(i, LINE, this.ring); for (let k = 0; k < LINE - 1; k++, q += 2) { lp.set(this.ring.subarray(3 * k, 3 * k + 6), 3 * q); la[q] = b * (0.35 + 0.65 * k / LINE); la[q + 1] = b * (0.35 + (0.65 * (k + 1)) / LINE); } } (L.position as THREE.BufferAttribute).needsUpdate = (L.aA as THREE.BufferAttribute).needsUpdate = true;
     const near = (i: number): number => clamp((v.dist / max(1e-3, far(i))) ** 0.6, 0.55, 2.4); all.sort((a, b) => far(b) - far(a));
     for (let k = 0; k < BODIES; k++) { const i = all[k]; if (i === undefined) { look.setX(k, 0); continue; } const wide = s.radius[i] / EARTH_R; pos.setXYZ(k, s.pos[3 * i], s.pos[3 * i + 1], s.pos[3 * i + 2]); look.setXYZW(k, 4.1 * wide ** 0.62 * near(i), (s.id[i] * 0.6180339) % 1, 0, 0); made.setXYZW(k, smooth(0.05, 0.45, s.ice[i]), smooth(0.08, 0.5, s.gas[i]), s.mass[i] > 0.4 ? 0.5 : 0, this.struck.get(s.id[i]) ?? 0); }
     pos.needsUpdate = look.needsUpdate = made.needsUpdate = true;
     // The gas: gaps and waves of the heavy ones, how deep and how wide by Kanagawa and others 2015 and 2016.
-    const u = this.disc.material.uniforms, R = EDGE * 1.7 * sqrt(sqrt(run.opts.star)), thick = s.thickness; this.lay.visible = thick > 0.004; (u.uBox.value as THREE.Vector3).set(R, R, R * 0.5); (u.uCam.value as THREE.Vector3).set(v.eye.x, -v.eye.z, v.eye.y); u.uR.value = R; u.uThick.value = 1.5 * run.opts.disc ** 0.3 * thick ** 0.8;
+    const u = this.disc.material.uniforms, R = EDGE * 1.7 * sqrt(sqrt(run.opts.star)), thick = s.thickness; this.lay.visible = thick > 0.00002; (u.uBox.value as THREE.Vector3).set(R, R, R * 0.9); (u.uCam.value as THREE.Vector3).set(v.eye.x, -v.eye.z, v.eye.y); u.uR.value = R; u.uThick.value = 1.5 * run.opts.disc ** 0.3 * thick ** 0.8;
     const heavy = all.filter((i) => s.mass[i] > 6).sort((a, b) => s.mass[b] - s.mass[a]); (u.uGap.value as THREE.Vector4[]).forEach((g, k) => { const i = heavy[k]; if (i === undefined) { g.set(0, 0, 1, 1); return; } const m = (s.mass[i] * 3.0035e-6) / run.opts.star, h = 0.036 * s.a[i] ** 0.25, K = (m * m) / h ** 5 / 1e-3; g.set(s.a[i], atan2(s.pos[3 * i + 1], s.pos[3 * i]), 1 / (1 + 0.04 * K), max(0.05, 0.205 * ((m * m) / h ** 3 / 1e-3) ** 0.25)); (u.uWave.value as THREE.Vector2[])[k].set(clamp(0.45 * (m / h ** 3), 0, 1.4), h); });
     u.uGaps.value = min(GAPS, heavy.length); if (this.lay.visible) this.haze(v);
     const rock = this.rocks.material.uniforms; rock.uK.value = v.k; rock.uPixel.value = f.pixel; rock.uLeast.value = (this.big ? 1.45 : 1.3) * f.dpr; rock.uGain.value = (this.big ? 0.5 : 0.62) * (1 - 0.45 * thick) * clamp((14 / v.dist) ** 0.25, 0.8, 1.3);

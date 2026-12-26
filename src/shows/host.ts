@@ -27,7 +27,7 @@ export class Host {
     const mine = ++this.ticket; this.busy = true;
     const params = { ...Host.defaults(show), ...given };
     let run: ShowRun;
-    try { run = await show.open(params, this.big); } finally { if (mine === this.ticket) this.busy = false; }
+    try { await document.fonts?.load('500 26px DINish').catch(() => undefined); /* names in a picture are painted once: their letters must be there by then */ run = await show.open(params, this.big); } finally { if (mine === this.ticket) this.busy = false; }
     if (mine !== this.ticket) { run.dispose(); return false; } // the visitor went elsewhere meanwhile
     this.end(); this.show = show; this.run = run; this.params = params; this.at = 0;
     this.stage.openShow(run); return true;
@@ -42,6 +42,8 @@ export class Host {
     this.working = true;
     try { while (this.next && this.run) { const n = this.next; this.next = null; await this.run.set(n); } } finally { this.working = false; }
   }
+  /** What the clock of the event says now, for a film of it. */
+  get clock(): string { return this.run?.words(this.at).clock ?? ''; }
   seek(at: number): void { this.at = Math.min(1, Math.max(0, at)); }
 
   tick(dt: number, playing: boolean): void {

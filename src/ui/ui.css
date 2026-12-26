@@ -74,7 +74,7 @@
 .ul.is-show .ul-shade { background: linear-gradient(to top, rgba(0, 0, 0, 0.84) 0, rgba(0, 0, 0, 0.72) calc(var(--deck) * 0.6), rgba(0, 0, 0, 0.5) var(--deck), rgba(0, 0, 0, 0.18) calc(var(--deck) + 90px), rgba(0, 0, 0, 0) calc(var(--deck) + 190px)), radial-gradient(ellipse 820px 300px at 0 0, var(--soft)), radial-gradient(ellipse 820px calc(var(--logh, 60px) * 1.3 + 40px) at 0 calc(100% - var(--deck) - 24px), var(--soft)), radial-gradient(ellipse 620px 200px at 100% 0, var(--soft)); }
 .ul.is-show :is(.ul-side, .ul-mass, .ul-speed, .ul-tab--rate, .ul-top .ul-open:not(.ul-dials), .ul-tab:not(.ul-tab--dials)) { display: none; }
 .ul-title--next { margin: 18px 0 4px; }
-.ul-head .ul-two { flex: none; white-space: nowrap; font-size: 16px; height: 40px; margin-right: 8px; color: var(--ink-3); transition: color 0.15s; }
+.ul-head .ul-two { flex: none; white-space: nowrap; font-size: 16px; height: 40px; margin-right: 2px; color: var(--ink-3); transition: color 0.15s; }
 .ul-head .ul-two:hover { color: var(--ink-2); }
 .ul-head .ul-two[aria-pressed='true'] { color: var(--ink); box-shadow: inset 0 -1px 0 var(--ink); }
 .ul-cases { margin-bottom: 6px; }
@@ -104,6 +104,12 @@
 .ul-sources-end a { color: var(--ink-2); text-underline-offset: 3px; }
 .ul-sources a:hover { color: var(--ink); text-decoration-color: currentColor; }
 .ul-goto-line { font-size: 13px; line-height: 1.35; color: var(--ink-3); font-weight: 400; text-wrap: pretty; }
+.ul-hearlist ul { padding: 0; list-style: none; }
+.ul-hear-word { padding: 10px 0 8px !important; font-size: 13px; line-height: 1.4; color: var(--ink-3); }
+.ul-hear-more { position: relative; margin: 2px 0 10px; padding-top: 9px; }
+.ul-hear-more p { font-size: 13px; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.ul-hear-bar { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--ink-2); transform: scaleX(0); transform-origin: left; }
+.ul-hear [aria-pressed='true'] .ul-try-title { color: #fff; font-weight: 600; }
 .ul-goto-far { flex: none; font-size: 13px; line-height: 20px; color: var(--ink-3); font-weight: 400; }
 .ul-goto.is-here .ul-try-title { color: #fff; font-weight: 600; }
 .ul-goto:hover .ul-goto-line, .ul-goto:hover .ul-goto-far { color: var(--ink-2); }
@@ -396,6 +402,10 @@
 .ul-try:active { background: rgba(255, 255, 255, 0.14); }
 .ul-try:focus-visible { outline-offset: -3px; }
 .ul-try-title { flex: 1; font-size: 15px; line-height: 20px; }
+.has-own { display: flex; align-items: center; }
+.has-own .ul-try { width: auto; flex: 1; margin-right: 0; padding-right: 10px; }
+.ul-try-own { flex: none; padding: 8px 0 8px 10px !important; font-size: 13px !important; color: var(--ink-3) !important; transition: color 0.15s; }
+.ul-try-own:hover { color: var(--ink) !important; }
 .ul-try-go { flex: none; display: grid; color: var(--ink-3); }
 .ul-try:hover .ul-try-go { color: #fff; }
 .ul-gravity { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -651,3 +661,34 @@
   .ul *, .ul *::before, .ul *::after { animation: none !important; transition: none !important; }
   .ul-say { transform: translate(-50%, 0); }
 }
+
+/* ---------------------------------------------------------------- a film of an event: the picture and a voice */
+.ul > :not(.ul-cinema) { transition: opacity 0.9s ease; }
+.ul.is-film > :not(.ul-cinema) { opacity: 0 !important; pointer-events: none !important; visibility: hidden; transition: opacity 0.5s ease, visibility 0s 0.5s; }
+.ul-cinema { --bar: 0px; position: absolute; inset: 0; pointer-events: auto; cursor: none; }
+.ul-cinema.is-awake { cursor: default; }
+.ul-c-bar { position: absolute; left: 0; right: 0; top: 0; height: var(--bar); background: #000; }
+.ul-c-bar--low { top: auto; bottom: 0; }
+.ul-c-veil { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.ul-c-soon { position: absolute; left: 0; right: 0; top: 50%; text-align: center; color: var(--ink-2); opacity: 0; transition: opacity 0.6s ease; }
+.ul-c-soon.is-on { opacity: 1; }
+.ul-c-title { position: absolute; left: 50%; bottom: calc(var(--bar) + 9vh); width: min(900px, 88vw); transform: translateX(-50%); text-align: center; text-shadow: var(--halo); opacity: 0; transition: opacity 1.3s ease; }
+.ul-c-name { font-size: clamp(27px, 3.4vw, 46px); font-weight: 500; line-height: 1.15; text-wrap: balance; }
+.ul-c-sub { margin-top: 8px !important; font-size: clamp(15px, 1.3vw, 18px); color: var(--ink); text-shadow: 0 0 4px #000, 0 0 10px #000, 0 0 22px #000; text-wrap: balance; }
+.ul-c-clock { position: absolute; left: var(--pad); top: calc(var(--bar) + 22px); font-size: 15px; color: var(--ink); text-shadow: 0 0 4px #000, 0 0 10px #000, 0 0 22px #000; opacity: 0; transition: opacity 1.3s ease; }
+.ul-c-say { position: absolute; left: 50%; bottom: calc(var(--bar) + 26px); width: min(760px, 86vw); transform: translateX(-50%); text-align: center; font-size: clamp(16px, 1.45vw, 20px); line-height: 1.4; text-shadow: var(--halo); text-wrap: balance; opacity: 0; transition: opacity 0.45s ease; }
+.ul-c-say { text-shadow: 0 0 4px #000, 0 0 10px #000, 0 0 22px #000; } /* over bright gas as well */
+.is-wide .ul-c-say { bottom: 0; height: var(--bar); width: min(1000px, 88vw); display: grid; place-content: center; font-size: clamp(16px, 1.35vw, 20px); line-height: 1.35; text-shadow: none; }
+.ul-c-title.is-on, .ul-c-clock.is-on, .ul-c-say.is-on { opacity: 1; }
+.ul-c-foot { position: absolute; right: var(--pad); top: calc(var(--bar) + 14px); display: flex; gap: 6px 22px; opacity: 0; transition: opacity 0.6s ease; text-shadow: var(--halo); }
+.ul-cinema.is-awake .ul-c-foot, .ul-c-foot:focus-within { opacity: 1; }
+.ul-c-btn { height: 34px !important; font-size: 14px !important; color: var(--ink-2) !important; transition: color 0.15s; }
+.ul-c-btn:hover { color: var(--ink) !important; }
+.ul-c-start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 26px !important; border: 1px solid var(--line-2) !important; background: var(--slate) !important; font-size: 18px !important; border-radius: 4px; }
+@media (max-width: 720px) {
+  .ul-c-foot { left: var(--pad); right: auto; top: auto; bottom: 18px; }
+  .ul-c-clock { top: 20px; }
+  .ul-c-say { bottom: 74px; }
+  .ul-c-title { bottom: 21vh; }
+}
+@media (prefers-reduced-motion: reduce) { .ul-c-title, .ul-c-clock, .ul-c-say, .ul-c-foot { transition-duration: 0.01s; } }

@@ -10,6 +10,8 @@ import { fmtAge, makeRibbon } from './ribbon';
 import { makeTimeline } from './timeline';
 import { makeFilm } from './film';
 import { SOURCES } from './sources';
+import { makeSounds } from './sounds';
+import { ENDS, FILMS, filmOf, filmOfShow } from '../films/index';
 import { makeTodayPanel } from './today';
 import { EARTH, JUPITER, WEIGHTS, weigh, type Made, type Part } from '../physics/build.ts';
 
@@ -361,7 +363,7 @@ type View = '' | 'time' | 'body' | 'try' | 'params' | 'places' | 'show' | 'sourc
 export function makeUi(
   root: HTMLElement,
   actions: UiActions,
-): { update(m: UiModel): void; say(text: string): void; wantsPointer(e: Event): boolean; picked(): void; holding(): boolean } {
+): { update(m: UiModel): void; say(text: string): void; wantsPointer(e: Event): boolean; picked(): void; holding(): boolean; close(): void } {
   root.classList.add('ul');
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const small = window.matchMedia('(max-width: 720px), (max-height: 500px)');
@@ -444,7 +446,10 @@ export function makeUi(
     show('');
     actions.run('hole');
   });
-  top.append(tourBtn, todayBtn, dropBtn, share, leave, again, seeBtn, tryBtn, dialsBtn);
+  const filmBtn = button('ul-quiet', 'Watch the film');
+  let filmNow = '';
+  filmBtn.addEventListener('click', () => { show(''); actions.film(filmNow); });
+  top.append(filmBtn, tourBtn, todayBtn, dropBtn, share, leave, again, seeBtn, tryBtn, dialsBtn);
 
   // ---- one line for big moments
   const sayEl = el('p', 'ul-say');
@@ -567,6 +572,8 @@ export function makeUi(
     tourBtn.hidden = t ? view === 'tour' : !m.untouched;
     todayBtn.hidden = !m.untouched || !!t;
     again.hidden = !m.again || !!m.today;
+    filmNow = t || m.today || m.goal ? '' : m.show ? filmOfShow(m.show.id)?.id ?? '' : filmOf(m.did?.id, m.track.birth)?.id ?? '';
+    filmBtn.hidden = !filmNow;
     if (m.again) text(again, m.again);
     const again1 = m.did?.id === 'hole' && !t && !m.goal && !m.today && !m.standing && !m.out; // another one, of another size
     dropBtn.hidden = !(m.untouched && !t) && !again1;
@@ -756,7 +763,10 @@ export function makeUi(
   const does = el('div', 'ul-does');
   const standBtn = button('ul-stand', 'See its sky');
   standBtn.addEventListener('click', () => { if (last) actions.standOn(last.selected); show(''); });
-  does.append(standBtn, moonBtn, takeBtn);
+  const ringBtn = button('ul-stand', 'Hear it');
+  let hearWhat = '';
+  ringBtn.addEventListener('click', () => { const id = hearWhat; opener = ringBtn; show('places'); pick(false, true); sounds.play(id); });
+  does.append(standBtn, ringBtn, moonBtn, takeBtn);
   secBody.append(bodyHead, does, change, facts); // dials first: the numbers below them may grow and shrink
 
   // everywhere one can go
@@ -764,26 +774,34 @@ export function makeUi(
   const placesHead = el('div', 'ul-head');
   const placesTitle = button('ul-title ul-two', 'Go somewhere');
   const eventsTitle = button('ul-title ul-two', 'See it happen');
+  const listenTitle = button('ul-title ul-two', 'Listen');
   const twoGap = el('span', 'ul-gap');
-  placesHead.append(placesTitle, eventsTitle, twoGap, closeBtn());
+  placesHead.append(placesTitle, eventsTitle, listenTitle, twoGap, closeBtn());
+  const sounds = makeSounds({ el, button });
   const placeList = el('ul', 'ul-tries');
   const eventList = el('ul', 'ul-tries');
-  let eventsOn = false;
+  let eventsOn = false, listenOn = false;
   const menuLit = (): void => {
-    placeBtn.setAttribute('aria-expanded', String(view === 'places' && !eventsOn));
+    placeBtn.setAttribute('aria-expanded', String(view === 'places' && !eventsOn && !listenOn));
     for (const b of [seeBtn, seeTab]) b.setAttribute('aria-expanded', String(view === 'places' && eventsOn));
   };
-  const pick = (events: boolean): void => {
+  const pick = (events: boolean, listen = false): void => {
     eventsOn = events;
-    placeList.hidden = events;
+    listenOn = listen;
+    placeList.hidden = events || listen;
     eventList.hidden = !events;
-    placesTitle.setAttribute('aria-pressed', String(!events));
+    sounds.list.hidden = !listen;
+    if (listen) sounds.open();
+    else sounds.stop();
+    placesTitle.setAttribute('aria-pressed', String(!events && !listen));
     eventsTitle.setAttribute('aria-pressed', String(events));
+    listenTitle.setAttribute('aria-pressed', String(listen));
     menuLit();
     panel.scrollTop = 0;
   };
   placesTitle.addEventListener('click', () => pick(false));
   eventsTitle.addEventListener('click', () => pick(true));
+  listenTitle.addEventListener('click', () => pick(false, true));
   pick(false);
   // how each part is worked out, and what to read
   const secSources = section('Where the numbers come from');
@@ -827,7 +845,7 @@ export function makeUi(
     foot.append(b, makeShare('ul-tosources ul-share-foot'));
     return foot;
   };
-  secPlaces.append(placesHead, placeList, eventList, toSources(() => ''));
+  secPlaces.append(placesHead, placeList, eventList, sounds.list, toSources(() => ''));
   secBody.append(toSources(() => { const kind = last?.bodies.find((b) => b.id === last?.selected)?.kind; return kind === 'hole' ? 'holes' : kind === 'planet' || kind === 'moon' ? (last?.placeId === 'solar' ? 'gravity' : 'places') : 'stars'; }));
 
   // a show: its dials, its real cases, its numbers
@@ -882,7 +900,7 @@ export function makeUi(
       });
       showPresets.hidden = !s.presets.length;
       hearBtn.hidden = hearNote.hidden = !s.hear;
-      if (!m.tour) show(small.matches ? '' : 'show');
+      if (!m.tour) show('');
     }
     // the dials follow what an agent or a real case has set
     if (Object.keys(s.params).some((k) => s.params[k] !== showVals[k]) && !showDials.matches(':active')) {
@@ -918,18 +936,24 @@ export function makeUi(
         placeRows.set(p.id, b);
       }
     }
-    if (!eventList.childElementCount) for (const s of m.shows) {
-      const li = el('li');
-      const b = button('ul-try ul-goto', '');
-      const words = el('span', 'ul-goto-words');
-      words.append(el('span', 'ul-try-title', s.title), el('span', 'ul-goto-line', s.line));
-      b.append(words);
-      b.addEventListener('click', () => {
-        show('');
-        actions.openShow(s.id);
-      });
-      li.append(b);
-      eventList.append(li);
+    if (!eventList.childElementCount) {
+      const row = (title: string, line: string, more: string, does: () => void): void => {
+        const li = el('li');
+        const b = button('ul-try ul-goto', '');
+        const words = el('span', 'ul-goto-words');
+        words.append(el('span', 'ul-try-title', title), el('span', 'ul-goto-line', line));
+        b.append(words);
+        if (more) b.append(el('span', 'ul-goto-far', more));
+        b.addEventListener('click', () => {
+          show('');
+          does();
+        });
+        li.append(b);
+        eventList.append(li);
+      };
+      for (const f of FILMS) if (!('show' in f.of)) row(f.title, f.sub, 'film', () => actions.film(f.id));
+      for (const e of ENDS) if (!filmOf(undefined, e.suns)) row(e.title, e.line, '', () => actions.starEnd(e.suns));
+      for (const s of m.shows) { const f = filmOfShow(s.id); row(s.title, s.line, f ? 'film' : '', () => (f ? actions.film(f.id) : actions.openShow(s.id))); } // after its film, or when it is skipped, the event is there with its dials
     }
     eventsTitle.hidden = !m.shows.length;
     for (const [id, b] of placeRows) {
@@ -1016,8 +1040,12 @@ export function makeUi(
     b.addEventListener('focus', tell);
     b.addEventListener('blur', quiet);
     b.setAttribute('aria-description', x.line);
+    const film = filmOf(x.id);
     b.addEventListener('click', (e) => {
-      if (x.needs?.length) {
+      if (film && last?.placeId === 'solar') {
+        actions.film(film.id);
+        show('');
+      } else if (x.needs?.length) {
         openParams(x);
         if (e.detail === 0) paramTitle.focus();
       } else {
@@ -1026,6 +1054,14 @@ export function makeUi(
       }
     });
     li.append(b);
+    if (film && x.needs?.length) { // the film shows it one way; the dials are one step beside it
+      const own = button('ul-try-own', 'Set it up yourself');
+      own.addEventListener('click', () => openParams(x));
+      li.classList.add('has-own');
+      li.append(own);
+      b.querySelector('.ul-try-go')?.remove();
+      b.append(el('span', 'ul-goto-far', 'film'));
+    }
     tryList.append(li);
   }
   const gravity = dial({
@@ -1257,6 +1293,7 @@ export function makeUi(
     menuLit();
     for (const b of [dialsBtn, dialsTab]) b.setAttribute('aria-expanded', String(v === 'show'));
     if (v) panel.scrollTop = 0;
+    if (v !== 'places') sounds.stop();
     if (!v && was && opener?.isConnected && panel.contains(document.activeElement)) opener.focus();
     if (!v) opener = null;
     if (v === 'body' && last) paintBody(last, true);
@@ -1273,7 +1310,7 @@ export function makeUi(
   bodiesTab.addEventListener('click', toggle('body', bodiesTab, bodyName));
   /** The same menu has two ways in: the places, and the shows. A press on the other one turns the page. */
   const menu = (from: HTMLElement, events: () => boolean) => (e: MouseEvent): void => {
-    const want = events(), other = view === 'places' && eventsOn !== want;
+    const want = events(), other = view === 'places' && (eventsOn !== want || listenOn);
     pick(want);
     if (other) show('');
     toggle('places', from, want ? eventsTitle : placesTitle)(e);
@@ -1471,6 +1508,9 @@ export function makeUi(
       wide.el.hidden = me?.kind !== 'hole';
       change.hidden = !me || !me.alive;
       standBtn.hidden = !me?.alive || (me.kind !== 'planet' && me.kind !== 'moon');
+      hearWhat = !me?.alive ? '' : me.kind === 'neutron' ? 'vela' : me.id === 'sun' && m.placeId === 'solar' && m.life && !m.disturbed && Math.abs(m.track.birth - 1) < 0.01 && m.state.phase === 'main' ? 'sun' : '';
+      ringBtn.hidden = !hearWhat;
+      text(ringBtn, me?.kind === 'neutron' ? 'Hear one like it' : 'Hear it ring');
       moonBtn.hidden = !me?.alive || me.kind !== 'planet';
       takeBtn.hidden = !me?.alive || m.bodies.filter((b) => b.alive).length < 2;
     }
@@ -1635,5 +1675,5 @@ export function makeUi(
 
   /** A world was touched in the picture: show its panel, where there is room for one and no other is being read. */
   const picked = (): void => { if (!small.matches && !last?.show && (view === '' || view === 'places' || view === 'try')) show('body'); };
-  return { update, say, wantsPointer, picked, holding: () => line.held() };
+  return { update, say, wantsPointer, picked, holding: () => line.held(), close: () => show('') };
 }

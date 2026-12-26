@@ -7,12 +7,13 @@ import type { Eye, Fall, Sight, ThingId, Watch } from '../physics/fall';
 import { HoleView } from '../scene/hole';
 import { GALACTIC_CENTRE } from '../scene/sky';
 import type { Frame } from '../types';
-import type { Show, ShowRun, ShowStage, ShowView } from './show';
+import { filmed, type Show, type ShowRun, type ShowStage, type ShowView } from './show';
 
 const { PI, abs, min, max, log, exp, sin, cos } = Math;
 const clamp = (x: number, a = 0, b = 1): number => min(b, max(a, x));
 const R_END = 1e-3; // where atPace(1) stands
 const FAR = 34; // the watcher's camera, edge radii
+const LEFT = 0.97; // a film of the ride ends outside: beyond this place on its time line it shows what the far watcher sees
 
 // The hole stands a little beside the middle of the Milky Way, so that there is something to bend.
 const YAW = Math.atan2(-GALACTIC_CENTRE.x, -GALACTIC_CENTRE.z) + 0.3, PITCH = Math.asin(-GALACTIC_CENTRE.y) + 0.12;
@@ -67,7 +68,10 @@ class FallRun implements ShowRun {
   private readonly ride = new THREE.Group(); private readonly points: THREE.Points[] = [];
   private readonly sheet: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly hole: HoleView; private readonly lamp: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private readonly none = new THREE.BufferGeometry(); private shown = -1;
+  private readonly none = new THREE.BufferGeometry(); private shown = -1; private on = 0;
+  private left = false;
+  /** The place on the watcher's own time line when the picture is his, else null. When the film is over his picture stays, until the visitor goes back on the time line. */
+  private watched(at: number): number | null { if (!this.riding) return at; this.left = at > LEFT && (this.left || filmed()); return this.left ? 0.3 + (0.283 * (at - LEFT)) / (1 - LEFT) : null; }
 
   constructor(p: Params, big: boolean) {
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: RIDE_V, fragmentShader: RIDE_F, uniforms: this.u, depthTest: false, depthWrite: false, transparent: true }));
@@ -81,7 +85,6 @@ class FallRun implements ShowRun {
   set(p: Params): void {
     const mass = Number(p.mass), what = String(p.what) as ThingId; this.riding = p.view !== 'far';
     this.fall = makeFall({ mass, from: goodStart(mass, what), what }); this.sights.clear(); this.look(this.side); this.shown = -1;
-    this.ride.visible = this.riding; this.hole.group.visible = this.lamp.visible = !this.riding;
     const f = this.fall, t = f.tear, s: ShowStage[] = [{ at: 0, label: 'Letting go', when: 'at rest' }];
     if (this.riding) {
       if (t.where !== 'sinks' && !t.atOnce && t.r > R_END) s.push({ at: this.paceOf(t.r), label: `${f.thing.Name} is torn`, when: `${timeWords(t.left)} before the end` });
@@ -119,11 +122,11 @@ class FallRun implements ShowRun {
     const s = this.seen(at); return { h: clamp(1 + s.log10dim / 12, 0.02), color: `rgb(255 ${Math.round(235 * clamp(s.shift ** 0.7))} ${Math.round(215 * clamp(s.shift ** 1.5))})` };
   }
   update(at: number, _dt: number, f: Frame, v: ShowView): void {
-    const extra = v.sky.userData as { stars?: THREE.BufferGeometry[] };
-    if (this.riding) {
+    const extra = v.sky.userData as { stars?: THREE.BufferGeometry[] }, far = this.watched(at); this.ride.visible = far === null; this.hole.group.visible = this.lamp.visible = far !== null;
+    if (far === null) {
       const s = this.fall.atPace(at), e = this.fall.eye(s.r);
       if (this.shown !== s.r) { this.shown = s.r; skyRow(s.r, this.row.image.data as unknown as Float32Array); starRow(e, this.stars.image.data as unknown as Float32Array); this.row.needsUpdate = this.stars.needsUpdate = true; const [a, b, c, d, w] = eyeUniform(e); this.u.uEye.value.set(a, b, c, d); this.u.uSpread.value = w; }
-      this.u.uSky.value = v.sky; this.u.uDpr.value = f.dpr; this.u.uOn.value = min(1, this.u.uOn.value + f.dt * 1.5);
+      this.u.uSky.value = v.sky; this.u.uDpr.value = f.dpr; this.on = min(1, this.on + f.dt * 1.5); const late = clamp((at - 0.55) / 0.4), dark = late * late * (3 - 2 * late); this.u.uOn.value = this.on * (1 + 0.4 * clamp((0.05 - at) / 0.04) + 2.2 * dark); this.bloom = 0.42 + 0.3 * dark; // almost all is dark at the end: the eye opens for the band that is left
       for (const p of this.points) p.geometry = extra.stars?.[p.userData.set as number] ?? this.none;
       return;
     }
@@ -131,19 +134,19 @@ class FallRun implements ShowRun {
     this.hole.update({ rs: 1, feeding: 0, seen: [], sky: v.sky, tilt: new THREE.Vector3(0, 1, 0) }, spot, f);
     // It falls along a fixed line; from where the camera stands that line makes this angle with the line of sight.
     const back = v.eye.clone().normalize(), axis = FALLS; const angle = back.angleTo(axis); if (abs((angle * 180) / PI - this.side) > 4) this.look((angle * 180) / PI);
-    const s = this.seen(at), across = axis.clone().addScaledVector(back, -axis.dot(back)).normalize(); (this.lamp.geometry.getAttribute('position') as THREE.BufferAttribute).setXYZ(0, across.x * s.across, across.y * s.across, across.z * s.across); this.lamp.geometry.getAttribute('position').needsUpdate = true;
+    const s = this.seen(far), across = axis.clone().addScaledVector(back, -axis.dot(back)).normalize(); (this.lamp.geometry.getAttribute('position') as THREE.BufferAttribute).setXYZ(0, across.x * s.across, across.y * s.across, across.z * s.across); this.lamp.geometry.getAttribute('position').needsUpdate = true;
     const lit = 10 ** max(-12, s.log10dim), w = clamp(s.shift, 0.02, 1.6); this.lamp.material.uniforms.uSize.value = 90 * f.dpr * (0.35 + 0.65 * clamp(1 + s.log10dim / 5));
-    (this.lamp.material.uniforms.uCol.value as THREE.Color).setRGB(1, clamp(w ** 0.75), clamp(w ** 1.7)).multiplyScalar(1.6 * clamp(lit ** 0.3) * clamp((s.shift - 0.03) / 0.3));
+    (this.lamp.material.uniforms.uCol.value as THREE.Color).setRGB(1, clamp(w ** 0.75), clamp(w ** 1.7)).multiplyScalar(1.6 * clamp(this.riding ? 2 * lit ** 0.2 : lit ** 0.3) * clamp((s.shift - 0.03) / 0.3));
   }
   words(at: number): ReturnType<ShowRun['words']> {
-    const f = this.fall, thing = f.thing.name;
-    if (this.riding) {
+    const f = this.fall, thing = f.thing.name, far = this.watched(at);
+    if (far === null) {
       const s = f.atPace(at); const own = s.left < 0.02 * f.total ? (at >= 1 ? 'The end' : `${clockWords(s.left)} left`) : `${clockWords(s.own)} since letting go`;
       const now = at >= 0.999 ? 'What is at the centre, nobody knows. Here the theory ends.' : s.r < 1 ? `Inside. Every way leads to the centre, ${timeWords(s.left)} from now.${at > 0.62 ? ' That thin band is all the sky you have left.' : ''}` : s.torn ? `Near side and far side are pulled so differently that ${thing} has come apart.` : s.r < 1.5 ? 'Close to the edge. Nothing marks it, and one falls through without noticing.' : 'Riding along. The dark disc is the hole, and it bends the light of every star around it.';
       return { clock: own, now, sure: at >= 0.985 ? 'unknown' : 'predicted', facts: f.facts(s) };
     }
-    const s = this.seen(at); const now = s.shift > 0.7 ? `A lamp marks ${thing}, which is far too small to see from here.` : s.shift > 0.12 ? 'Its light climbs out ever more slowly: it seems to brake, and turns red.' : 'It is never seen to cross the edge. Its picture stands still and goes out.';
-    return { clock: `${clockWords(this.when(at))} since it was let go`, now, sure: 'predicted', facts: f.seenFacts(s) };
+    const s = this.seen(far); const now = s.shift > 0.7 ? `A lamp marks ${thing}, which is far too small to see from here.` : s.shift > 0.12 ? 'Its light climbs out ever more slowly: it seems to brake, and turns red.' : 'It is never seen to cross the edge. Its picture stands still and goes out.';
+    return { clock: `${clockWords(this.when(far))} since it was let go`, now, sure: 'predicted', facts: f.seenFacts(s) };
   }
   events(at: number): { when: string; text: string }[] {
     const f = this.fall;
@@ -154,11 +157,11 @@ class FallRun implements ShowRun {
   }
   hurry(at: number): number { return at > 0.6 && at < 0.95 ? 1.9 : 1; } // little changes between the edge and the last moment
   camera(at: number): ReturnType<ShowRun['camera']> {
-    if (!this.riding) return { dist: FAR, min: 6, max: 200, pitch: PITCH, yaw: YAW };
+    if (this.watched(at) !== null) return { dist: FAR, min: 6, max: 200, pitch: PITCH, yaw: YAW };
     // The dark disc grows to half of the sky: look up as it does, so that its rim and the stars stay in the picture.
     const dark = this.fall.atPace(at).dark; return { dist: 1, min: 1, max: 1, yaw: YAW, pitch: max(-1.46, PITCH - 1.3 * max(0, dark - 0.16)) };
   }
-  sky(): number { return this.riding ? 0 : 1; }
+  sky(at: number): number { return this.watched(at) === null ? 0 : 1; }
   dispose(): void { this.hole.dispose(); this.sheet.geometry.dispose(); this.sheet.material.dispose(); for (const p of this.points) (p.material as THREE.Material).dispose(); this.lamp.geometry.dispose(); this.lamp.material.dispose(); this.row.dispose(); this.stars.dispose(); this.none.dispose(); this.group.removeFromParent(); }
 }
 /** The line along which it falls, seen from the far camera: from the upper right. */

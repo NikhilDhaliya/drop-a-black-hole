@@ -60,5 +60,10 @@ export interface ShowRun {
   bloom?: number; // strength of the glow, default 0.42
   /** A real sound, if there is one. */
   hear?: { label: string; note: string; sound(): { data: Float32Array; rate: number } };
+  /** Is everything worked out that a film of it needs? Without this it always is. */
+  whole?(): boolean;
   dispose(): void;
 }
+
+/** Does a film of the event lead the picture just now (src/ui/cinema.ts marks the page)? For the few things that are drawn for the words of a film only. */
+export const filmed = (): boolean => typeof document !== 'undefined' && !!document.querySelector('.ul.is-film');
