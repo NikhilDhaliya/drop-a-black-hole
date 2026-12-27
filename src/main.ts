@@ -1,3 +1,5 @@
+import { since2000 } from './physics/belt';
+import { KMS, lapOf, thrown, wayOf } from './physics/throw';
 import './style.css';
 import type { Vector3 } from 'three';
 import { AU_KM, GM, SUN_R, YEAR_S, type Blast, type Body, type Death, type LogLine, type StarState, type StarTrack, type UiModel, type V3, type WorldEvent } from './types';
@@ -76,6 +78,7 @@ const sim = {
   ghost: null as Body | null, // a star that was taken away and whose last light is still on its way
   pin: null as { id: string; off: V3; drag: boolean } | null, // a body held by hand, and where from the body it is measured from
   old: null as { star: Body; bodies: Body[] } | null, // the planets' orbits before the visitor changed something
+  fly: '', // what would become of the held body if it were let go now
   hint: 0, // until when the hole says that it can be moved
   story: null as { rate: number; dark: number } | null, // the Sun has gone: when its last light has passed, show the whole system
   real: new Map<string, { m: number; r: number; T?: number }>(), // what bodies weighed before the visitor changed them
@@ -109,7 +112,7 @@ sim.widest = widestOf(sim.track);
 const ui = makeUi(document.getElementById('ui')!, {
   setAge, setMass, select, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p) => forecast(sim.world, p), watchEnd,
   puzzle: { open: () => void today.open(), leave: () => { const set = today.model()?.state === 'set'; today.leave(); if (set) reset(); }, set: (id, v) => today.set(id, v), go: () => today.go(), back: () => today.back(), help: () => today.help(), share: () => today.share() }, place, letGo, go, standOn, address, openShow, closeShow, film: (id) => void playFilm(id), starEnd, setShow: (p) => void host.set(p), seekShow: (at) => host.seek(at), hearShow: () => host.hear(), tour, zone, goal,
-  setPlaying: (on) => { sim.playing = on; }, rewind: (at) => { if (!sim.disturbed) return; if (!tape.past) ownRate = sim.rate; tape.seek(at, sim.world); },
+  undo, setPlaying: (on) => { sim.playing = on; }, rewind: (at) => { if (!sim.disturbed) return; if (!tape.past) ownRate = sim.rate; tape.seek(at, sim.world); },
   setRate: (r) => { sim.show = false; sim.rate = sim.disturbed ? Math.min(r, LIVE_MAX) : r; },
 });
 if (!canDraw()) { cannot(); throw new Error('No WebGL 2 here'); }
@@ -125,11 +128,31 @@ stage.onZoom = () => { sim.zoomed = true; sim.follow = ''; sim.wideAt = 0; sim.s
 stage.onPick = (id) => { if (id.startsWith('place:')) return go(id.slice(6)); select(id); ui.picked(); };
 stage.canGrab = (id) => { const b = sim.world.body(id); return !!b && !!about(b); };
 stage.onGrab = (id) => {
+  undos.push({ film: tape.film, first: !sim.disturbed }); if (undos.length > 25) undos.shift();
   begin(`Moving ${name(id)}`); sim.byHand = true; sim.touched.add(id); sim.hint = 0; sim.story = null; const b = sim.world.body(id)!; const c = about(b); if (!c) return undefined;
   sim.selected = id; sim.zoomed = true; sim.follow = ''; sim.wideAt = 0; sim.pin = { id, off: less(b.pos, c.pos), drag: true }; return c;
 };
-stage.onDrag = (id, to) => { const c = sim.pin?.id === id && about(sim.world.body(id)!); if (c) { sim.pin!.off = less(to, c.pos); hold(); } };
-stage.onDrop = (id) => { const b = sim.world.body(id); if (!sim.pin || sim.pin.id !== id) return; sim.pin.drag = false; if (b && circles(b)) letGo('orbit'); };
+stage.onDrag = (id, to) => { const c = sim.pin?.id === id && about(sim.world.body(id)!); if (c) { sim.pin!.off = less(to, c.pos); hold(); aimNow(); } };
+stage.onDrop = (id, hand) => {
+  const b = sim.world.body(id), c = b && about(b); sim.fly = ''; if (!b || !sim.pin || sim.pin.id !== id) return; sim.pin.drag = false; const v = hand && c && thrown(b, c, hand.au, hand.px, sim.gravity); if (!v) { if (circles(b)) letGo('orbit'); return; }
+  // Thrown: real speeds are far too slow to see, so time runs as fast as it takes for one circle there to last some 13 seconds
+  const lap = lapOf(b, c, sim.gravity); letGo('throw', v); if (lap / sim.rate > 30 || lap / sim.rate < 6) sim.rate = Math.min(LIVE_MAX, lap / 13); sim.playing = true; sim.log.push({ when: sim.since > 0 ? span(sim.since) : '', text: `You throw ${name(id)}: ${speedOf(v)}.` });
+};
+const speedOf = (v: V3): string => { const s = Math.hypot(...v) * KMS; return s > 3000 ? `${plain(s / 2997.92458)}% of the speed of light` : `${plain(s)} km/s`; };
+/** Where the held body would go if the hand let it go now: a line in the picture and a few words beside it. */
+function aimNow(): void {
+  const p = sim.pin, b = p?.drag ? sim.world.body(p.id) : undefined, c = b && about(b), h = stage.hand(), v = b && c && h && thrown(b, c, h.au, h.px, sim.gravity); if (!b || !c || !v) { stage.aim = null; sim.fly = ''; return; }
+  const w = wayOf(sim.world.bodies, b, c, v, sim.gravity, undefined, big ? 700 : 400, line0); stage.aim = { points: w.points, n: w.n, from: c.id, sure: w.end !== 'close' };
+  sim.fly = `${speedOf(v)}, ${w.end === 'hits' ? `it hits ${name(w.by!.id)}` : w.end === 'close' ? `it all but hits ${name(w.by!.id)}` : w.end === 'leaves' ? 'it leaves for good' : `it stays with ${name(c.id)}`}`;
+}
+const line0 = new Float64Array(3 * 240); let undos: { film: number; first: boolean }[] = []; // moments before something was taken in hand
+/** Take back the last thing that was moved or thrown by hand. */
+function undo(): boolean {
+  const u = undos.pop(); if (!u || !sim.disturbed || stage.aim) return false; if (!u.first && u.film > tape.end) return undo();
+  if (u.first) { const eye = { focus: stage.focus, want: stage.want, yaw: stage.yaw, pitch: stage.pitch }; reset(); if (has(eye.focus)) { select(eye.focus); stage.look(eye.focus, eye.want); } stage.yaw = eye.yaw; stage.tilt(eye.pitch); }
+  else { rewindTo(u.film); sim.pin = null; if (tape.past) cut(); }
+  ui.say('Taken back.'); return true;
+}
 
 const home = (): boolean => sim.here.id === 'solar';
 const lives = (): boolean => !!sim.here.star;
@@ -169,7 +192,7 @@ function watchEnd(): void {
   if (sim.rate < 1e5) sim.rate = 1e5;
 }
 function fresh(): void {
-  sim.touched.clear(); sim.taken.clear(); sim.byHand = false; sim.did = null; sim.disturbed = false; sim.title = ''; sim.gravity = 1; sim.log = []; sim.since = 0; sim.freeze = null; sim.seenEvents = 0; sim.ghost = null; sim.pin = null; sim.old = null; sim.story = null; sim.hint = 0; sim.own = false; sim.wait = 0; sim.slow = null; sim.follow = ''; sim.guest = null; sim.wideAt = 0; sim.show = false; sim.twin = null; sim.real.clear();
+  undos = []; sim.fly = ''; sim.touched.clear(); sim.taken.clear(); sim.byHand = false; sim.did = null; sim.disturbed = false; sim.title = ''; sim.gravity = 1; sim.log = []; sim.since = 0; sim.freeze = null; sim.seenEvents = 0; sim.ghost = null; sim.pin = null; sim.old = null; sim.story = null; sim.hint = 0; sim.own = false; sim.wait = 0; sim.slow = null; sim.follow = ''; sim.guest = null; sim.wideAt = 0; sim.show = false; sim.twin = null; sim.real.clear();
   sim.world = newWorld(lives() ? phaseAt(sim.age) : start.map((b) => ({ ...b, pos: [...b.pos], vel: [...b.vel] }))); stage.clear(); smears.clear(); stage.turnWith = null;
   if (!has(sim.selected)) select(main0().id);
 }
@@ -183,7 +206,7 @@ function begin(title: string, own = false): void {
     const s = mainStar(sim.world); // remember how it was, relative to the star
     sim.old = s ? { star: { ...s }, bodies: sim.world.bodies.filter((b) => b.kind === 'planet').map((b) => ({ ...b, pos: less(b.pos, s.pos), vel: less(b.vel, s.vel) })) } : null;
     if (sim.rate > 1) sim.rate = CALM;
-    sim.mixed = false; sim.near = ''; tape.start();
+    sim.mixed = false; sim.near = ''; tape.start(); stage.swarm?.begin(beltNow(), sim.world.frame);
   } else { if (tape.past) cut(); tape.touch(title === OWN ? '' : title.replace(/^Moving /, 'You move ').replace(/^Changing /, 'You change ').replace(/^Another strength.*/, 'You change gravity').replace(/^(The Sun|A star).*/, 'You change the star')); }
   if (!own) sim.mixed = true; if (sim.twin) { sim.twin = null; sim.log.push({ when: span(sim.since), text: 'The second run ends here: it does not have what you change now.' }); }
   sim.own = own; sim.mode = 'live'; sim.disturbed = true; sim.title = title; sim.playing = true; sim.show = false;
@@ -253,14 +276,15 @@ function hold(): void {
   if (!circles(b)) b.vel = [...c.vel];
 }
 /** Whatever was held goes on by itself: from a standstill, or with the speed that keeps it circling, the same way round as before. */
-function letGo(how: 'still' | 'orbit' = 'still'): void {
-  if (sim.disturbed) { if (tape.past) cut(); tape.touch(); } sim.wait = 0; const p = sim.pin; sim.pin = null; const b = p && sim.world.body(p.id); const c = b && about(b); if (!b || !c) return;
+function letGo(how: 'still' | 'orbit' | 'throw' = 'still', v0?: V3): void {
+  if (sim.disturbed) { if (tape.past) cut(); tape.touch(how === 'throw' && sim.pin ? `You throw ${name(sim.pin.id)}` : ''); } sim.wait = 0; const p = sim.pin; sim.pin = null; const b = p && sim.world.body(p.id); const c = b && about(b); if (!b || !c) return;
   const r = less(b.pos, c.pos), v = less(b.vel, c.vel); const d = Math.hypot(...r) || 1; let to: V3 = [...c.vel];
   if (how === 'orbit') {
     const cross = (p1: V3, q: V3): V3 => [p1[1] * q[2] - p1[2] * q[1], p1[2] * q[0] - p1[0] * q[2], p1[0] * q[1] - p1[1] * q[0]];
     let n = cross(r, v); if (Math.hypot(...n) < 1e-9 || !circles(b)) n = [0, 0, 1]; let t = cross(n, r); let l = Math.hypot(...t); if (l < 1e-12) { t = [-r[1], r[0], 0]; l = Math.hypot(...t) || 1; }
     const speed = Math.sqrt((GM * sim.world.gravity * (c.m + b.m)) / d); to = [c.vel[0] + (t[0] / l) * speed, c.vel[1] + (t[1] / l) * speed, c.vel[2] + (t[2] / l) * speed];
   }
+  if (how === 'throw' && v0) to = [c.vel[0] + v0[0], c.vel[1] + v0[1], c.vel[2] + v0[2]];
   const push = less(to, b.vel); for (const q of sim.world.bodies) if (q === b || q.parent === b.id) for (let i = 0; i < 3; i++) q.vel[i] += push[i];
 }
 function setHole(id: string, metres: number): void {
@@ -502,6 +526,7 @@ function address(): string {
 /** Opens what an address says. */
 async function openAddress(hash: string): Promise<void> {
   const film = /^#film=([a-z-]+)$/.exec(hash)?.[1]; if (film && playFilm(film)) return;
+  const trial = import.meta.env.DEV && /^#trial=([a-z-]+)$/.exec(hash)?.[1]; if (trial) { await openShow(trial); return; } // not on the menu yet: only on the computer it is built on
   if (hash === '#tour') return tour(0); if (hash === '#puzzle') return today.open();
   const v = fromAddress(hash, KNOWN); if (v.show) { if (await openShow(v.show.id, v.show.set)) host.seek(v.show.at); return; }
   if (v.place) go(v.place); if (v.run) run(v.run.id, v.run.set); if (v.mass !== undefined) setMass(v.mass); if (v.age !== undefined) setAge(v.age); if (v.gravity !== undefined) setGravity(v.gravity); if (v.bodies) openBodies(v.bodies); if (v.zone) zone(true); if (v.sky) standOn(v.sky);
@@ -620,11 +645,12 @@ function tick(dt: number): void {
     const p = sim.pin && sim.world.body(sim.pin.id); const c = p && about(p); let steps = 1;
     if (p && c && !circles(p)) { const fall = Math.sqrt(apart(p.pos, c.pos) ** 3 / (GM * sim.gravity * (p.m + c.m))); r = Math.min(r, (fall * 0.06 * 24) / Math.max(dt, 0.004)); steps = Math.min(24, Math.ceil((r * dt) / (fall * 0.06))); }
     const years = r * dt; hold();
-    if (sim.disturbed) sim.world.watch = { every: Math.max(years / 6, Math.min(years, 0.004)), call: (b) => { stage.history.add(b); watchLeft++; sim.twin?.note(sim.world.t, b); } };
+    if (sim.disturbed) stage.swarm?.note(sim.world.t, sim.world.bodies, horizonOf, sim.gravity, sim.world.frame); // what was put there or changed since the last picture
+    if (sim.disturbed) sim.world.watch = { every: Math.max(years / 6, Math.min(years, 0.004)), call: (b) => { stage.history.add(b); watchLeft++; sim.twin?.note(sim.world.t, b); stage.swarm?.note(sim.world.t, b, horizonOf, sim.gravity, sim.world.frame); } };
     else sim.world.watch = null;
     watchLeft = 0; for (let i = 0; i < steps && years > 0; i++) { moved += sim.world.advance(years / steps, (big ? 8 : 10) / steps); hold(); }
     if (sim.twin) { sim.twin.note(sim.world.t, sim.world.bodies); sim.twin.run(big ? 5 : 6); }
-    if (sim.disturbed) { if (!watchLeft) stage.history.add(sim.world.bodies); sim.since += moved; }
+    if (sim.disturbed) { if (!watchLeft) stage.history.add(sim.world.bodies); sim.since += moved; stage.swarm?.note(sim.world.t, sim.world.bodies, horizonOf, sim.gravity, sim.world.frame); }
     else { sim.stayed += moved; if (lives()) { sim.age += moved; const s = sun(); if (s) dress(s, sim.track.at(sim.age)); } }
     if (sim.ghost) for (let i = 0; i < 3; i++) sim.ghost.pos[i] += sim.ghost.vel[i] * moved;
     if (dt > 0) sim.rateNow = moved < years * 0.9 ? moved / dt : sim.wait > 0 ? sim.rate : r;
@@ -673,8 +699,12 @@ function tick(dt: number): void {
   const blast: { b: Blast; at: V3; leaves: Death['leaves'] } | null = lives() && !sim.disturbed && after > 0 && after < 90_000 && s ? { leaves: d.leaves, b: { how: d.how, since: after, speed: ((gasAt(d, after).r - d.before.R * SUN_R) / after) * 4.740470446, ejected: d.ejected, from: d.before.R * SUN_R }, at: s.pos } : null;
   // Until the light has broken through everywhere, the star still looks as it did: light needs this long to cross half of it.
   const skin = !!blast && (d.how === 'supernova' || d.how === 'failed') && after * YEAR_S < 1.5 * d.before.R * SUN_R * 499.005; if (skin) { blast!.b.skin = true; const was = sim.track.at(d.age - 1e-3); states.set('sun', was); bodies = bodies.map((b) => (b.id === 'sun' ? { ...b, kind: 'star', r: was.R * SUN_R, T: was.T } : b)); }
-  stage.draw({ bodies, states, blast, debris: sim.disturbed ? sim.world.debris : null, torn, lines: sim.disturbed ? 'paths' : 'orbits', blur: sim.mode === 'life' ? 0.85 : Math.min(1, sim.rate / 6), smears: smears.now, gravity: sim.gravity, years: moved, old: sim.disturbed && sim.old && place0 ? { ...sim.old, at: place0 } : null, anchor: sim.ghost ? sim.ghost.pos : null, note: noteNow(), twin: sim.twin && { run: sim.twin, at: sim.twin.index(sim.world.t), turn: sim.did?.set.start === 'triangle' ? 2.05 : undefined }, zone: zoneNow(), turn: sim.playing ? Math.min(0.12, 0.015 + (sim.rateNow / 0.07) * 6.28) : 0 }, dt);
+  stage.draw({ bodies, states, blast, debris: sim.disturbed ? sim.world.debris : null, torn, lines: sim.disturbed ? 'paths' : 'orbits', blur: sim.mode === 'life' ? 0.85 : Math.min(1, sim.rate / 6), smears: smears.now, gravity: sim.gravity, years: moved, old: sim.disturbed && sim.old && place0 ? { ...sim.old, at: place0 } : null, anchor: sim.ghost ? sim.ghost.pos : null, note: noteNow(), belt: home() && Math.abs(sim.mass - 1) < 0.01 && (sim.disturbed || sim.mode === 'live') ? { day: beltDay(), changed: sim.disturbed, t: sim.world.t, horizon: horizonOf } : null, twin: sim.twin && { run: sim.twin, at: sim.twin.index(sim.world.t), turn: sim.did?.set.start === 'triangle' ? 2.05 : undefined }, zone: zoneNow(), turn: sim.playing ? Math.min(0.12, 0.015 + (sim.rateNow / 0.07) * 6.28) : 0 }, dt);
 }
+/** Years from 2000 to now, or to the beginning of the experiment: that is what decides where the asteroids are. */
+const beltDay = (): number => since2000(sim.came) + sim.stayed;
+const horizonOf = (m: number): number => sim.world.horizon(m);
+const beltNow = () => ({ t: sim.world.t, day: beltDay(), changed: true, bodies: sim.world.bodies, gravity: sim.gravity, horizon: horizonOf, light: 1, show: 1 });
 /** The experiment's own camera: who matters now, and where to stand so that all of them are in the free part of the picture. */
 function film(dt: number): void {
   if (!sim.disturbed || !sim.did) { directed = false; stage.view = null; director.stop(); return; }
@@ -733,11 +763,14 @@ function replay(dt: number): number {
 }
 /** Go to a moment of the experiment, counted in years since it began. */
 function rewind(years: number): void {
-  if (!sim.disturbed) return; if (!tape.past) ownRate = sim.rate; tape.seek(tape.filmAt(years), sim.world); const playing = sim.playing; sim.playing = false;
+  if (sim.disturbed) rewindTo(tape.filmAt(years));
+}
+function rewindTo(film: number): void {
+  if (!tape.past) ownRate = sim.rate; tape.seek(film, sim.world); const playing = sim.playing; sim.playing = false;
   let n = 0; do replay(0); while (++n < 60 && tape.past && !tape.there(sim.world.t)); sim.playing = playing;
 }
 /** Something is changed at a moment that was on the film: from here on it goes another way. */
-function cut(): void { sim.mixed = tape.now?.rest.mixed ?? sim.mixed; tape.cut(sim.world.t); sim.log = tape.logAt(sim.since); sim.seenEvents = sim.world.events.length; ui.say('From here on it goes another way.'); }
+function cut(): void { sim.mixed = tape.now?.rest.mixed ?? sim.mixed; tape.cut(sim.world.t); stage.swarm?.cut(sim.world.t); sim.log = tape.logAt(sim.since); sim.seenEvents = sim.world.events.length; ui.say('From here on it goes another way.'); }
 /** An event in two or three words, and how much it matters where there is room for only one. */
 function markOf(e: WorldEvent): { mark: string; weight: number } {
   const k = sim.world.known.get(e.id), h = sim.world.known.get(e.by ?? ''), who = k?.name ?? '', pair = e.kind !== 'escaped' && sim.world.events.some((o) => o !== e && o.t === e.t && o.id === e.by && o.by === e.id);
@@ -754,6 +787,7 @@ function filmNow(): UiModel['film'] {
 /** What stands next to a body that is in the visitor's hand. */
 function noteNow(): { id: string; text: string; from?: string } | null {
   const p = sim.pin; const b = p && sim.world.body(p.id); const c = b && about(b);
+  if (p && b && c && sim.fly) return { id: p.id, text: `${b.name}: ${sim.fly}`, from: c.id };
   if (p && b && c) return { id: p.id, text: `${b.name}, ${far(Math.hypot(...p.off))} from ${name(c.id)}`, from: c.id };
   if (sim.hint > performance.now() && has('hole')) return { id: 'hole', text: `${sim.world.body('hole')!.name}: drag it where you want it` };
   return null;
@@ -853,6 +887,7 @@ let last = performance.now();
 function loop(now: number): void {
   stage.keepUp(now - last, whereNow()); const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const event = movie.film && 'show' in movie.film.of ? movie.film : null; if (event) { movie.step(dt, sim.playing); if (movie.film === event) guide(event); }
+  if (home() && !host.run && !movie.film && now > 2500 && !(import.meta.env.DEV && new URLSearchParams(location.search).has('nobelt'))) stage.readyBelt(() => { if (sim.disturbed) stage.swarm!.begin(beltNow(), sim.world.frame); });
   if (event && !host.run && !movie.held) endFilm(); // the event could not go on
   if (host.run) host.tick(dt, !movie.film && sim.playing && !ui.holding()); else tick(dt);
   const m = model(now); ui.update(m); cinema.update(movie.film ? (host.run ? host.clock : movie.film.corner(moment(movie.film, movie.t), movie.t, stage.dist)) : '', sim.playing, movie.film ? dark(movie.film, movie.t) : 0);
@@ -883,7 +918,7 @@ setInterval(() => {
 addEventListener('popstate', () => { restoring = true; endFilm(); sim.tour = -1; walked = false; void restore(); });
 
 // For tests, pictures and agents.
-const lab = { sim, stage, ui, setAge, setMass, select, selectAll, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p: Part) => forecast(sim.world, p), watchEnd, place, letGo, go, standOn, address, openAddress, tour, zone, goal, today, places: WAYS, shows: SHOWS, host, openShow, closeShow, angleOf, model, tape, movie, playFilm, endFilm, rewind, HOUR, REAL_STARS };
+const lab = { sim, stage, ui, setAge, setMass, select, selectAll, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p: Part) => forecast(sim.world, p), watchEnd, place, letGo, go, standOn, address, openAddress, tour, zone, goal, today, undo, places: WAYS, shows: SHOWS, host, openShow, closeShow, angleOf, model, tape, movie, playFilm, endFilm, rewind, HOUR, REAL_STARS };
 export type Lab = typeof lab;
 Object.assign(window, { lab });
 if (location.hash.length > 1) void restore(); // only now: the tour needs all of the above

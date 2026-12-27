@@ -294,6 +294,7 @@ export function kindle(b: Body): void {
 interface Ghost { m: number; x: V3; v: V3; t0: number; felt: Set<string> }
 /** Everything a world is made of at one moment, with only the crumbs that are there. `World.back` returns to it. */
 export interface Kept {
+  frame: { x: V3; v: V3 };
   bodies: Body[]; t: number; gravity: number; h: number; seed: number; perCrumb: number; events: WorldEvent[];
   n: number; pos: Float64Array; vel: Float64Array; heat: Float32Array; color: Float32Array; share: Float32Array;
   strain: Map<string, number>; known: Map<string, { name: string; kind: Kind; m: number; r: number }>; gone: Set<string>; axis: Map<string, V3>; ghosts: Ghost[];
@@ -310,6 +311,8 @@ export class World {
   bodies: Body[];
   t = 0;
   gravity = 1;
+  /** How far and how fast everything has been shifted at once, so that the common middle rests. Whoever follows something that is not a body here needs it. */
+  frame: { x: V3; v: V3 } = { x: [0, 0, 0], v: [0, 0, 0] };
   /** Work as exactly as the numbers allow: where a kilometre decides, the errors of the steps have to be far smaller. */
   fine = false;
   events: WorldEvent[] = [];
@@ -383,6 +386,8 @@ export class World {
     return s;
   }
 
+  /** The same shift and push for everything: nothing changes between the bodies. */
+  shift(x: V3, v: V3): void { for (const b of this.bodies) { b.pos = add(b.pos, x); b.vel = add(b.vel, v); } this.frame = { x: add(this.frame.x, x), v: add(this.frame.v, v) }; }
   clone(): World {
     const w = new World([], this.capacity);
     w.back(this.keep());
@@ -392,14 +397,14 @@ export class World {
   keep(): Kept {
     const d = this.debris, n = d.n;
     return {
-      bodies: this.bodies.map(copy), t: this.t, gravity: this.gravity, h: this.h, seed: this.seed, perCrumb: this.perCrumb, events: this.events.map((e) => ({ ...e })),
+      frame: this.frame, bodies: this.bodies.map(copy), t: this.t, gravity: this.gravity, h: this.h, seed: this.seed, perCrumb: this.perCrumb, events: this.events.map((e) => ({ ...e })),
       n, pos: d.pos.slice(0, 3 * n), vel: d.vel.slice(0, 3 * n), heat: d.heat.slice(0, n), color: d.color.slice(0, 3 * n), share: this.share.slice(0, n),
       strain: new Map(this.strain), known: new Map(this.known), gone: new Set(this.gone), axis: new Map(this.axis), ghosts: this.ghosts.map(copyGhost),
     };
   }
   /** Back to a moment that was kept, in this same world. */
   back(k: Kept): void {
-    this.bodies = k.bodies.map(copy); this.t = k.t; this.gravity = k.gravity; this.h = k.h; this.seed = k.seed; this.perCrumb = k.perCrumb; this.events = k.events.map((e) => ({ ...e }));
+    this.bodies = k.bodies.map(copy); this.t = k.t; this.gravity = k.gravity; this.frame = k.frame; this.h = k.h; this.seed = k.seed; this.perCrumb = k.perCrumb; this.events = k.events.map((e) => ({ ...e }));
     const d = this.debris;
     d.n = k.n; d.pos.set(k.pos); d.vel.set(k.vel); d.heat.set(k.heat); d.color.set(k.color); this.share.set(k.share);
     this.strain = new Map(k.strain); this.known = new Map(k.known); this.gone = new Set(k.gone); this.axis = new Map(k.axis); this.ghosts = k.ghosts.map(copyGhost);

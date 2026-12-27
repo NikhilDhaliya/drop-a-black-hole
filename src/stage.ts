@@ -14,10 +14,12 @@ import type { Smear } from './physics/smear';
 import { StarView } from './scene/star';
 import { BlastView } from './scene/blast';
 import { HoleView } from './scene/hole';
+import { SpinView } from './scene/kerr';
 import { GALACTIC_CENTRE, Sky } from './scene/sky';
 import { FARTHEST, LY, Outside } from './scene/outside';
 import { PlanetView, type Weather } from './scene/planets';
 import { DebrisView, Trail, hideUniform } from './scene/trails';
+import type { Swarm } from './scene/swarm';
 import type { ShowRun } from './shows/show';
 import type { Torn } from './physics/torn';
 import type { Wreck } from './scene/wreck';
@@ -46,6 +48,7 @@ export interface Scene {
   anchor: V3 | null; // what the camera turns round when it looks at nothing in particular; without it, the centre of mass
   zone: { z: Zone; at: V3; up: V3 } | null; // where water can stay liquid, round this star, and the axis its planets go round
   twin?: { run: Twin; at: number; turn?: number } | null; // a second run of the same bodies, and the moment of it that belongs to this picture; turn: how far round the lines reach back, for bodies that follow each other on one circle
+  belt?: { day: number; changed: boolean; t: number; horizon: (m: number) => number } | null; // the asteroids: years from 2000 to the start of the experiment (or to now), and years since then
   torn?: Torn | null; // the small black hole goes through Earth: which moment of it, where, and from which side
   note: { id: string; text: string; from?: string } | null; // said next to a body in place of its name, with a line from the body it is measured from
 }
@@ -99,7 +102,7 @@ export class Stage {
   private readonly blast: BlastView;
   private readonly debris: DebrisView;
   private readonly suns = new Map<string, StarView>();
-  private readonly holes = new Map<string, HoleView>();
+  private readonly holes = new Map<string, HoleView | SpinView>();
   private readonly planets = new Map<string, PlanetView>();
   private readonly trails = new Map<string, Trail>();
   private readonly labels = new Map<string, HTMLSpanElement>();
@@ -132,6 +135,12 @@ export class Stage {
     if (this.wreckAsked) return; this.wreckAsked = true;
     import('./scene/wreck').then(({ Wreck }) => Wreck.load(this.big)).then((w) => { w.group.visible = false; this.scene.add(w.group); return w.warm(this.renderer, this.scene, this.camera).then(() => { this.wreck = w; }, (e) => { this.scene.remove(w.group); w.dispose(); throw e; }); }).catch((e) => { this.wreckAsked = false; console.warn('No torn Earth:', e); });
   }
+  private beltAsked = false;
+  /** Get the asteroids: once the page stands, so that nobody waits for them. `begun`: an experiment runs already. */
+  readyBelt(begun: () => void): void {
+    if (this.beltAsked || !this.renderer.extensions.has('EXT_color_buffer_float')) return; this.beltAsked = true;
+    import('./scene/swarm').then(({ Swarm }) => { const w = new Swarm(this.renderer, this.big ? 8 : 4, !this.big ? 4 : ((navigator as { deviceMemory?: number }).deviceMemory ?? 4) >= 8 ? 96 : 32); this.scene.add(w.mesh); this.swarm = w; begun(); }).catch((e) => console.warn('No asteroids:', e));
+  }
   private focusAt: V3 = [0, 0, 0];
   private camAt: V3 = [0, 0, 0];
   /** CSS pixels the middle of the picture is moved up, to sit clear of the controls below it. */
@@ -159,9 +168,19 @@ export class Stage {
   canGrab: (id: string) => boolean = () => false;
   onGrab: (id: string) => Body | undefined = () => undefined;
   onDrag: (id: string, to: V3) => void = () => undefined;
-  onDrop: (id: string) => void = () => undefined;
+  onDrop: (id: string, hand: { au: V3; px: number } | null) => void = () => undefined;
   private grab: { id: string; by: Body | undefined; view: V3 | null; at: V3; off: V3; x: number; y: number } | null = null;
   private screen: { id: string; x: number; y: number; r: number }[] = [];
+  /** The asteroids: only in our own solar system, and only on a graphics card that can work them out. */
+  swarm: Swarm | null = null;
+  /** The line along which a held body would fly: x, y, z in AU, seen from `from`. */
+  aim: { points: Float64Array; n: number; from: string; sure: boolean } | null = null; private readonly aimed = new Trail(240, '#ffffff');
+  private readonly swept: { t: number; x: number; y: number; at: V3 }[] = []; // where the hand was in the last moments
+  /** How the hand moves right now: AU and pixels a second. Null when it rests. */
+  hand(): { au: V3; px: number } | null {
+    const now = performance.now(), q = this.swept; while (q.length && now - q[0].t > 130) q.shift(); const a = q[0], b = q[q.length - 1]; if (!this.grab || !b || now - b.t > 70 || b.t - a.t < 24) return null;
+    const s = (b.t - a.t) / 1000; return { au: [0, 1, 2].map((i) => (b.at[i] - a.at[i]) / s) as V3, px: Math.hypot(b.x - a.x, b.y - a.y) / s };
+  }
 
   constructor(readonly canvas: HTMLCanvasElement, private readonly labelBox: HTMLElement, readonly big: boolean, blocked: (e: Event) => boolean) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -177,7 +196,7 @@ export class Stage {
     this.outside = new Outside(this.scene, this.labelBox, big);
     this.blast = new BlastView(big);
     this.debris = new DebrisView(big ? 6000 : 2500);
-    this.scene.add(this.sky.group, this.blast.group, this.debris.points, this.zone.mesh);
+    this.aimed.mesh.renderOrder = 7; this.aimed.mesh.visible = false; this.scene.add(this.sky.group, this.blast.group, this.debris.points, this.zone.mesh, this.aimed.mesh);
     this.hands(blocked);
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -193,6 +212,7 @@ export class Stage {
     q.ms += ms; q.n++; if (q.ms < 1500) return; const mean = q.ms / q.n, least = this.big ? 0.6 : 0.5; q.ms = q.n = 0;
     const to = (share: number): void => { q.before = this.share; q.was = mean; q.late = q.calm = 0; this.share = share; this.resize(); };
     if (q.was && mean > q.was * 0.93 && this.share < q.before) { q.stop = true; q.was = 0; this.share = q.before; this.resize(); return; } // fewer points did not help: it is not the drawing that takes so long
+    if (mean > 21 && this.swarm?.mesh.visible && this.swarm.fewer()) { q.was = 0; return; } // first fewer asteroids, then a less sharp picture
     q.was = 0; if (mean > 28) { q.calm = 0; if (++q.late >= 2 && !q.stop && this.share > least) to(Math.max(least, this.share * Math.min(0.85, Math.max(0.65, 20 / mean)))); }
     else { q.late = 0; if (mean > 18 || this.share >= 1) q.calm = 0; else if (++q.calm >= 5 && !q.up) { q.up = true; to(Math.min(1, this.share * 1.25)); q.was = 0; } } // room again: once in each scene, or it would go up and down for ever
   }
@@ -222,9 +242,9 @@ export class Stage {
       const g = this.grab!; g.x = e.clientX; g.y = e.clientY;
       if (e.shiftKey) { const far = Math.hypot(...[0, 1, 2].map((i) => g.at[i] - this.camAt[i])); g.at[2] -= (dy * 2 * Math.tan((this.camera.fov * Math.PI) / 360) * far) / this.height; this.onDrag(g.id, g.at); const p = this.beneath(e.clientX, e.clientY, g.at); if (p) g.off = [0, 1, 2].map((i) => g.at[i] - p[i]) as V3; return; }
       const p = this.beneath(e.clientX, e.clientY, g.at); if (!p) return;
-      g.at = [0, 1, 2].map((i) => p[i] + g.off[i]) as V3; this.onDrag(g.id, g.at);
+      g.at = [0, 1, 2].map((i) => p[i] + g.off[i]) as V3; this.swept.push({ t: performance.now(), x: e.clientX, y: e.clientY, at: [...g.at] }); this.onDrag(g.id, g.at);
     };
-    const drop = (): void => { const g = this.grab; if (!g) return; this.grab = null; if (g.view) { this.from = [...this.focusAt]; this.slide = 0; this.set = this.dist; } this.onDrop(g.id); };
+    const drop = (): void => { const g = this.grab; if (!g) return; const how = this.hand(); this.grab = null; this.swept.length = 0; this.aim = null; if (g.view) { this.from = [...this.focusAt]; this.slide = 0; this.set = this.dist; } this.onDrop(g.id, how); };
     c.addEventListener('pointerdown', (e) => { if (blocked(e)) return; take = down.size ? null : under(e); if (down.size) drop(); c.setPointerCapture(e.pointerId); down.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; this.held = true; this.vyaw = this.vpitch = 0; pinch = 0; });
     c.addEventListener('dblclick', (e) => { if (!blocked(e)) { this.take(); this.want *= 0.5; this.byHand = true; this.onZoom(); } });
     c.addEventListener('pointermove', (e) => {
@@ -458,16 +478,17 @@ export class Stage {
     // Holes, with the bright things whose light they bend
     for (const b of s.bodies.filter((q) => q.kind === 'hole')) {
       let v = this.holes.get(b.id);
-      if (!v) { v = new HoleView(this.big); this.holes.set(b.id, v); this.scene.add(v.group); }
+      if (!v) { v = import.meta.env.DEV && new URLSearchParams(location.search).has('oldhole') ? new HoleView(this.big) : new SpinView(this.big); this.holes.set(b.id, v); this.scene.add(v.group); }
       const seen: Seen[] = s.bodies.filter((q) => q !== b && q.kind !== 'hole').map((q) => {
         const sun = isSun(q); const c = sun ? starColor(q.T ?? 5772) : new THREE.Color(q.color).toArray() as [number, number, number]; const g = sun ? 2.2 : 0.5;
         return { pos: scene3([(q.pos[0] - b.pos[0]) / b.r, (q.pos[1] - b.pos[1]) / b.r, (q.pos[2] - b.pos[2]) / b.r]), r: drawn.get(q.id)! / k / b.r, color: [c[0] * g, c[1] * g, c[2] * g] as [number, number, number], glow: sun ? 1 : 0 };
       }).sort((p, q) => q.r / q.pos.length() - p.r / p.pos.length()).slice(0, 8);
       v.group.visible = true;
-      v.update({ rs: b.r, feeding: b.feeding ?? 0, seen, sky: this.sky.cube, tilt: new THREE.Vector3(0.18, 0.96, 0.2).normalize() }, spots.get(b.id)!, f);
+      v.update({ rs: b.r, feeding: b.feeding ?? 0, seen, sky: this.sky.cube, tilt: new THREE.Vector3(0.18, 0.96, 0.2).normalize() }, spots.get(b.id)!, f, this.renderer);
       v.group.traverse((o) => { o.renderOrder = rank.get(b.id)!; });
     }
     this.drop(this.holes, s, (b) => b.kind === 'hole', (v) => v.dispose());
+    this.drawBelt(s, f, k, !!on);
 
     let flash = 0;
     this.blast.leaves = s.blast?.leaves ?? null;
@@ -494,6 +515,11 @@ export class Stage {
     this.composer.render(dt);
   }
 
+  private drawBelt(s: Scene, f: Frame, k: number, on: boolean): void {
+    const w = this.swarm; if (!w) return; const B = s.belt, d = this.dist; if (!B) { w.mesh.visible = false; return; }
+    const light = s.bodies.reduce((q, b) => q + (isSun(b) ? b.L ?? 0 : 0), 0); // from close by a planet, and from where the whole system is a point, there is nothing to see of them
+    w.update({ ...B, bodies: s.bodies, gravity: s.gravity, light, show: on || this.cast ? 0 : smooth(0.25, 0.9, d) * (1 - smooth(60, 160, d)) }, f, this.camera, this.camAt, k, d);
+  }
   private drop<T extends { group: THREE.Object3D }>(map: Map<string, T>, s: Scene, is: (b: Body) => boolean, end: (v: T) => void): void {
     for (const [id, v] of map) if (!s.bodies.some((b) => b.id === id && is(b))) { this.scene.remove(v.group); end(v); map.delete(id); }
   }
@@ -620,6 +646,8 @@ export class Stage {
     const from = s.note?.from && s.bodies.find((b) => b.id === s.note!.from); const to = s.note && s.bodies.find((b) => b.id === s.note!.id);
     if (from && to) { const t = get('ruler', '#dfe5f2'); for (let i = 0; i <= 32; i++) { const q = i / 32; write(t, i, from.pos[0] + (to.pos[0] - from.pos[0]) * q, from.pos[1] + (to.pos[1] - from.pos[1]) * q, from.pos[2] + (to.pos[2] - from.pos[2]) * q, 0.35 + 0.65 * q); } t.show(33, 0.5, f, this.width * this.dpr, 1); }
     for (const [id, t] of this.trails) if (!live.has(id)) t.mesh.visible = false;
+    const A = this.aim, o = A && s.bodies.find((b) => b.id === A.from); if (!A || !o || A.n < 2) this.aimed.mesh.visible = false; // where a held body would fly
+    else { for (let i = 0; i < A.n; i++) write(this.aimed, i, o.pos[0] + A.points[3 * i], o.pos[1] + A.points[3 * i + 1], o.pos[2] + A.points[3 * i + 2], 1 - (0.75 * i) / A.n); this.aimed.show(A.n, 0.9, f, this.width * this.dpr, 1.6); }
   }
 
   /** The ellipse a body is on right now, brightest just behind it. Returns the number of points, 0 if it is not on one. */

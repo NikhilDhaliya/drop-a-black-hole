@@ -1364,6 +1364,7 @@ export function makeUi(
 
   // keys: space plays, arrows move time, Escape closes
   const onKey = (e: KeyboardEvent): void => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !e.defaultPrevented && !(e.target as HTMLElement | null)?.closest?.('input, textarea')) { if (!last?.show && actions.undo()) e.preventDefault(); return; }
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Escape' && view) {
       show(view === 'params' || view === 'build' ? 'try' : '');

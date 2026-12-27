@@ -16,9 +16,10 @@ import { others } from './others';
 import { rocket } from './rocket';
 import { shell } from './shell';
 import { sizes } from './sizes';
+import { skim } from './skim';
 import { storm } from './storm';
 import type { Show } from './show';
 
 export const SHOWS: Show[] = [cosmos, sizes, rocket, drop, ring, planets, storm, impact, fall, clocks, shred, merge, magnetar, hawking, fast, shell, others, andromeda, pairs];
 /** Being built: only lab.openShow(id) finds these, no menu and no agent does. */
-export const TRIAL: Show[] = [];
+export const TRIAL: Show[] = [skim];

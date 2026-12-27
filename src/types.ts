@@ -106,7 +106,7 @@ export interface Frame {
 /** Something bright or solid that a black hole must bend the light of. Relative to the hole, in horizon radii. */
 export interface Seen { pos: Vector3; r: number; color: [number, number, number]; /* linear, may exceed 1 */ glow: number }
 
-export interface HoleLook { rs: number /* AU */; feeding: number; seen: Seen[]; sky: CubeTexture; tilt: Vector3 /* disc axis */ }
+export interface HoleLook { rs: number /* AU */; feeding: number; seen: Seen[]; sky: CubeTexture; tilt: Vector3 /* disc axis */; spin?: number /* 0 to 0.998 */; wide?: number /* outer edge of the disc, GM/c^2 */; kelvin?: number /* heat of the gas: heatScale in physics/kerr.ts */ }
 
 export interface Blast {
   how: Death['how'];
@@ -211,6 +211,8 @@ export interface UiActions {
   /** Go to a place on the film of the experiment, in seconds of watching. */
   rewind(seconds: number): void;
   setMass(suns: number): void;
+  /** Take back the last thing moved or thrown by hand. False: there is nothing to take back. */
+  undo(): boolean;
   setPlaying(on: boolean): void;
   setRate(yearsPerSecond: number): void;
   select(id: string): void;

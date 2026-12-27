@@ -70,7 +70,7 @@ function bring(w: World, b: Omit<Body, 'pos' | 'vel'>, rel: V3, vrel: V3): void 
   for (let k = 2; w.body(id); k++) id = `${b.id}-${k}`;
   const share = b.m / (M + b.m);
   w.add({ ...b, id, pos: plus(at, rel), vel: plus(v0, vrel) });
-  for (const o of w.bodies) o.vel = plus(o.vel, vrel, -share);
+  w.shift([0, 0, 0], plus([0, 0, 0], vrel, -share));
 }
 
 /** A direction in the plane of the planets with the most room at this distance from the star. If a direction is wanted, the nearest one to it with room enough. */
@@ -359,7 +359,7 @@ export const EXPERIMENTS: Experiment[] = [
         if (earth) { earth.pos = plus(s.pos, [1, 0, 0]); earth.vel = plus(s.vel, [0, sqrt(GM * w.gravity), 0]); }
       }
       let M = 0, P: V3 = [0, 0, 0], X: V3 = [0, 0, 0]; for (const b of [s, b2, b3]) { M += b.m; P = plus(P, b.vel, b.m); X = plus(X, b.pos, b.m); }
-      w.add(b2); w.add(b3); for (const b of w.bodies) { b.pos = plus(b.pos, X, -1 / M); b.vel = plus(b.vel, P, -1 / M); } // the common middle stands still
+      w.add(b2); w.add(b3); w.shift(plus([0, 0, 0], X, -1 / M), plus([0, 0, 0], P, -1 / M)); // the common middle stands still
     },
   },
 ];
