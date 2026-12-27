@@ -832,14 +832,17 @@ export function makeUi(
   credits.target = '_blank';
   licences.append(credits, '.');
   secSources.append(sourcesHead, sourceList, licences);
+  const openSources = (part: string): void => {
+    show('sources');
+    const at = sourceEls.get(part);
+    if (at) panel.scrollTop = at.offsetTop - 64;
+  };
   /** A quiet way there from every panel, to the part that belongs to what is on the screen. */
   const toSources = (about: () => string): HTMLElement => {
     const b = button('ul-tosources', 'Where the numbers come from');
     b.addEventListener('click', () => {
       opener = b;
-      show('sources');
-      const at = sourceEls.get(about());
-      if (at) panel.scrollTop = at.offsetTop - 64;
+      openSources(about());
     });
     const foot = el('div', 'ul-foot');
     foot.append(b, makeShare('ul-tosources ul-share-foot'));
@@ -1258,10 +1261,16 @@ export function makeUi(
   const ruler = el('p', 'ul-ruler');
   const rulerLine = el('i');
   const rulerText = el('span');
-  ruler.append(rulerText, rulerLine);
+  // what the many dots are, for as long as they are in the picture
+  const dots = button('ul-dots', ''); let dotsAbout = '';
+  dots.dataset.hit = '';
+  dots.addEventListener('click', () => { opener = dots; openSources(dotsAbout); });
+  ruler.append(dots, rulerText, rulerLine);
   let rulerPx = 0;
-  function paintRuler(per: number): void {
+  function paintRuler(per: number, what: UiModel['dots']): void {
     ruler.hidden = !(per > 0);
+    dots.hidden = !what;
+    if (what) { text(dots, what.text); dotsAbout = what.about; }
     if (!(per > 0)) return;
     // 1, 2 or 5 times a power of ten: in AU where that is a number one can grasp, otherwise in km
     const want = 150 * per;
@@ -1407,6 +1416,7 @@ export function makeUi(
   let bodyBtns = new Map<string, HTMLButtonElement>();
   let selected = '';
   let zoneBtn = button('', '');
+  let beltBtn = button('', '');
   function paintBodies(m: UiModel): void {
     const bs = m.bodies;
     let same = bs.length === bodyCopy.length;
@@ -1430,8 +1440,13 @@ export function makeUi(
       zoneBtn.title = 'Where water stays liquid';
       zoneBtn.addEventListener('click', () => actions.zone());
       life.append(zoneBtn);
+      beltBtn = button('ul-body ul-body--all', 'Asteroids');
+      beltBtn.addEventListener('click', () => actions.belt());
       bodyList.append(everything);
       if (bs.find((b) => b.kind !== 'moon')?.kind !== 'hole') bodyList.append(life);
+      const rocks = el('li');
+      rocks.append(beltBtn);
+      bodyList.append(rocks);
       let planet = '';
       for (const b of bs) {
         const li = el('li');
@@ -1464,6 +1479,8 @@ export function makeUi(
     }
     zoneBtn.classList.toggle('is-on', m.zone);
     zoneBtn.setAttribute('aria-pressed', String(m.zone));
+    beltBtn.parentElement!.hidden = !m.belt;
+    beltBtn.classList.toggle('is-on', !!m.belt?.told);
     if (m.selected !== selected) {
       bodyBtns.get(selected)?.classList.remove('is-on');
       bodyBtns.get(selected)?.removeAttribute('aria-current');
@@ -1653,7 +1670,7 @@ export function makeUi(
       }
     }
     paintLog(m.show?.log ?? m.log);
-    paintRuler(m.show ? 0 : m.perPixel);
+    paintRuler(m.show ? 0 : m.perPixel, m.dots);
   }
 
   // ---------------------------------------------------------------- one line, then gone

@@ -44,6 +44,8 @@ There is also a guided tour, a few goals to try ("Can you do it?"), and a button
 - **Real:** where the planets and moons are. The planets, the Moon and Titan start from NASA JPL Horizons, Jupiter's moons from Astronomy Engine. After that, gravity between all the bodies moves them. A test runs ten years and compares with JPL's own tables: every planet, Pluto and the Moon end within 5,000 km.
 - **Real:** how a star lives and dies, for any weight from 0.08 to 150 Suns. It follows published formulas (Hurley, Pols and Tout 2000). The colour of a star comes from its temperature.
 - **Real:** how light bends round a black hole that does not spin: the dark middle, the ring, the brighter side of the disc.
+- **Real:** the asteroids. Up to 1.6 million, all that the Minor Planet Center knew on 26 December 2026, each on its measured orbit. Bring a black hole, and gravity takes over for each of them. The dots are far too large: the real belt is almost empty.
+- **Real:** how dense Saturn's ring is at each distance, as the Cassini spacecraft measured it, and how fast it turns. Its 262,144 dots stand for countless pieces of ice. Something heavy that comes close pulls them away one by one. They do not collide with each other, as the real pieces do.
 - **Real:** the 13 places. Weights and orbits are the measured ones, from the papers listed in [`docs/credits-places.md`](docs/credits-places.md).
 - **Said on the page:** every big event says whether it is measured, what accepted theory predicts, or not known. Nobody has seen Andromeda meet the Milky Way, and the page says so.
 - **Simplified:** black holes in the experiments do not spin and send out no gravity waves. Close to a hole, gravity is a well-known shortcut, right for the last stable orbit and less exact for speeds and times.
@@ -57,7 +59,7 @@ There is also a guided tour, a few goals to try ("Can you do it?"), and a button
 
 Every number has a source. They are in [`docs/credits-*.md`](docs), one file for each part, together with what was left out and where science itself is not sure. On the page the same is under "Where the numbers come from".
 
-There are 357 unit tests, and most of them compare the physics with published numbers. A second check drives the real page in Chrome through every experiment and every big event.
+There are 383 unit tests, and most of them compare the physics with published numbers. A second check drives the real page in Chrome through every experiment and every big event.
 
 It has hardly been tried on real phones yet. If something is wrong on yours, please [say so](https://github.com/NikhilDhaliya/drop-a-black-hole/issues).
 
@@ -76,7 +78,7 @@ pnpm dev       # http://127.0.0.1:5190
 | --- | --- |
 | `pnpm build` | Type check and build into `dist`. Any static host can serve it, at the root of a domain. |
 | `pnpm check` | Type check only. `pnpm check:mcp` does the same for the MCP server. |
-| `pnpm test` | The 357 unit tests. They need only Node and take one to four minutes. |
+| `pnpm test` | The 383 unit tests. They need only Node and take one to four minutes. |
 | `node tests/check-app.mjs` | Goes through the real page in Chrome. Needs `pnpm dev` running. Set `CHROME` if Chrome is not at `/usr/bin/google-chrome`. |
 | `node tests/check-world.mjs` | Compares gravity with a second, plain integrator written on its own. About five minutes. |
 | `pnpm mcp` | Starts the MCP server (see below). |

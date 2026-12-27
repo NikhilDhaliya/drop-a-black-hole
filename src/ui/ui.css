@@ -72,6 +72,9 @@
 .ul.is-out :is(.ul-side, .ul-log, .ul-deck) { display: none; }
 .ul.is-out .ul-shade { background: radial-gradient(ellipse 640px 270px at 0 0, var(--soft)), radial-gradient(ellipse 620px 200px at 100% 0, var(--soft)); }
 .ul.is-show .ul-shade { background: linear-gradient(to top, rgba(0, 0, 0, 0.84) 0, rgba(0, 0, 0, 0.72) calc(var(--deck) * 0.6), rgba(0, 0, 0, 0.5) var(--deck), rgba(0, 0, 0, 0.18) calc(var(--deck) + 90px), rgba(0, 0, 0, 0) calc(var(--deck) + 190px)), radial-gradient(ellipse 820px 300px at 0 0, var(--soft)), radial-gradient(ellipse 820px calc(var(--logh, 60px) * 1.3 + 40px) at 0 calc(100% - var(--deck) - 24px), var(--soft)), radial-gradient(ellipse 620px 200px at 100% 0, var(--soft)); }
+/* an event can fill the whole picture with bright gas: the words stand on a dark of their own */
+.ul.is-show { --halo: 0 0 1px #000, 0 0 2px #000, 0 0 4px #000, 0 0 8px #000, 0 0 14px rgba(0, 0, 0, 0.9), 0 0 26px rgba(0, 0, 0, 0.75); }
+.ul.is-show :is(.ul-now, .ul-sure, .ul-quiet) { color: #cfcfd3; }
 .ul.is-show :is(.ul-side, .ul-mass, .ul-speed, .ul-tab--rate, .ul-top .ul-open:not(.ul-dials), .ul-tab:not(.ul-tab--dials)) { display: none; }
 .ul-title--next { margin: 18px 0 4px; }
 .ul-head .ul-two { flex: none; white-space: nowrap; font-size: 16px; height: 40px; margin-right: 2px; color: var(--ink-3); transition: color 0.15s; }
@@ -88,6 +91,9 @@
   .ul.has-menu .ul-id > :not(.ul-where) { visibility: hidden; }
 }
 .ul-ruler i { height: 5px; border: 1px solid var(--ink-2); border-top: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.ul-dots { padding: 6px 0; text-align: right; text-shadow: inherit; transition: color 0.15s; }
+.ul-dots:hover { color: var(--ink); }
+@media (max-width: 1345px) { .ul.has-panel .ul-log:not(:empty) ~ .ul-ruler .ul-dots { display: none; } } /* there it would lie on the log */
 .ul-goto { align-items: flex-start !important; gap: 14px; }
 .ul-goto-words { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .ul-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; margin-top: 18px; }
@@ -536,6 +542,7 @@
   .ul-top .ul-open { display: none; }
   .ul-top.is-start { flex-direction: column-reverse; align-items: flex-end; gap: 0; }
   .ul-top.is-start .ul-dropbtn { height: 40px; margin-top: 6px; }
+  @media (min-height: 501px) { .ul:has(.ul-top.is-start) .ul-now { max-width: calc(100vw - 2 * var(--pad) - 92px); } } /* clear of the words at the right */
   .ul-quiet { height: 44px; }
   .ul-say { top: calc(174px + env(safe-area-inset-top, 0px)); max-width: calc(100vw - 48px); font-size: 18px; }
   .ul-log { bottom: calc(var(--deck) + 12px); max-width: calc(100vw - 2 * var(--pad)); }
@@ -545,7 +552,7 @@
   .ul-log .ul-log-3 { display: none; }
   .ul.has-panel .ul-log { display: none; }
   .ul.has-panel .ul-shade { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.82) 0, rgba(0, 0, 0, 0.6) 110px, rgba(0, 0, 0, 0) 190px), linear-gradient(to top, rgba(0, 0, 0, 0.86) 0, rgba(0, 0, 0, 0.5) var(--deck), rgba(0, 0, 0, 0) calc(var(--deck) + 140px)); }
-  .ul.is-show:not(.has-panel) .ul-shade { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.66) 0, rgba(0, 0, 0, 0.52) 120px, rgba(0, 0, 0, 0) 230px), linear-gradient(to top, rgba(0, 0, 0, 0.86) 0, rgba(0, 0, 0, 0.72) calc(var(--deck) * 0.6), rgba(0, 0, 0, 0.55) calc(var(--deck) + 60px), rgba(0, 0, 0, 0) calc(var(--deck) + 170px)); }
+  .ul.is-show:not(.has-panel) .ul-shade { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.74) 0, rgba(0, 0, 0, 0.64) 130px, rgba(0, 0, 0, 0) 250px), linear-gradient(to top, rgba(0, 0, 0, 0.86) 0, rgba(0, 0, 0, 0.72) calc(var(--deck) * 0.6), rgba(0, 0, 0, 0.55) calc(var(--deck) + 60px), rgba(0, 0, 0, 0) calc(var(--deck) + 170px)); }
   .ul.is-dialing .ul-panel { background: transparent; border-color: transparent; }
   .ul.is-dialing .ul-panel * { visibility: hidden; }
   .ul.is-dialing .ul-dial.is-held, .ul.is-dialing .ul-dial.is-held * { visibility: visible; }

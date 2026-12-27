@@ -79,7 +79,7 @@ test('the sky is that of the day, and nobody can spoil it', () => { const a = sk
 // ---------------------------------------------------------------- the page's side
 test('on the page: start sets up the day, see follows it, and only the dials may be used', () => {
   const d = all.find((x) => x.id === 'year'), nothing = () => {}, sim = { touched: new Set(), gravity: 1, byHand: false, rate: 0 };
-  const lab = { sim, stage: { look: nothing, tilt: nothing }, zone: nothing, go: nothing, reset: () => { sim.world = new World(skyAt(0), 10); sim.byHand = true; }, setGravity: () => { sim.world = new World(sim.world.clone().bodies, 10); }, select: nothing };
+  const lab = { sim, stage: { look: nothing, tilt: nothing }, zone: nothing, go: nothing, reset: () => { sim.world = new World(skyAt(0), 10); sim.byHand = true; }, setGravity: () => { sim.world = new World(sim.world.clone().bodies, 10); }, select: nothing, ringNew: nothing };
   const go = (v, change) => { d.start(lab, v); assert.equal(sim.title, d.title); assert.ok(sim.rate > 0); let s = d.see(lab), n = 0; while (!s.done && n++ < 5000) { sim.world.advance(sim.rate / 30); if (n === 20) change?.(); s = d.see(lab); } return s; };
   assert.equal(go(d.way).done, 'won'); assert.equal(d.see(lab).done, 'won', 'it stays won'); assert.notEqual(go({}).done, 'won');
   for (const change of [() => sim.touched.add('earth'), () => { sim.gravity = 2; }, () => { sim.world = new World(skyAt(D0), 10); }]) { const s = go(d.way, change); assert.equal(s.done, 'lost'); assert.match(s.say, /Only the dials/); sim.gravity = 1; }

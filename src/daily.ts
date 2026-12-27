@@ -47,7 +47,7 @@ export function puzzle(n: number, thin = false): Daily | null {
     start(lab, v) {
       const set = full(v), { view } = p; lab.zone(false); lab.go('solar'); lab.reset(); // our own Sun, and nothing left of the last try
       lab.sim.world = new World(skyAt(date.getTime() + Math.round((id === 'launch' || id === 'lighter' ? set.day ?? 0 : 0)) * DAY_MS)); lab.setGravity(1); // from here on it is an experiment, with its film and with the paths as they were
-      const w = lab.sim.world = new World(p.build(set), lab.sim.world.debris.heat.length); if (id === 'zone') lab.sim.old = null; if (id === 'moon' || id === 'shot') lab.sim.near = p.view.id; // the curves below the picture: distances from Earth, not from the Sun
+      const w = lab.sim.world = new World(p.build(set), lab.sim.world.debris.heat.length); if (id === 'zone') lab.sim.old = null; if (id === 'moon' || id === 'shot') lab.sim.near = p.view.id; /* the curves below the picture: distances from Earth, not from the Sun */ lab.ringNew();
       Object.assign(lab.sim, { title, rate: pace, wait: 1.2, log: [{ when: '', text }] }); lab.sim.touched.clear(); lab.sim.byHand = false; rate = pace;
       lab.select('all'); lab.sim.selected = view.id; lab.sim.zoomed = true; lab.stage.look(view.id, fit(view.want, 1.8)); lab.stage.tilt(upright() ? Math.max(1, view.tilt) : view.tilt); if (view.zone) { lab.zone(true); lab.stage.look(view.id, fit(view.want, 1.8)); }
       judge = p.judge(set); world = w; seen = w.t; last = judge(w);

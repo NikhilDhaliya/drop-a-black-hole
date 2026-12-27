@@ -9,6 +9,7 @@ import type { Guide } from './films/film';
 import { starColor } from './physics/star';
 import type { Twin } from './physics/twin';
 import { ZoneView } from './scene/zone';
+import { PARTS } from './physics/belt';
 import type { Zone } from './physics/life';
 import type { Smear } from './physics/smear';
 import { StarView } from './scene/star';
@@ -20,6 +21,7 @@ import { FARTHEST, LY, Outside } from './scene/outside';
 import { PlanetView, type Weather } from './scene/planets';
 import { DebrisView, Trail, hideUniform } from './scene/trails';
 import type { Swarm } from './scene/swarm';
+import type { Look, Ringlets } from './scene/ringlets';
 import type { ShowRun } from './shows/show';
 import type { Torn } from './physics/torn';
 import type { Wreck } from './scene/wreck';
@@ -48,7 +50,8 @@ export interface Scene {
   anchor: V3 | null; // what the camera turns round when it looks at nothing in particular; without it, the centre of mass
   zone: { z: Zone; at: V3; up: V3 } | null; // where water can stay liquid, round this star, and the axis its planets go round
   twin?: { run: Twin; at: number; turn?: number } | null; // a second run of the same bodies, and the moment of it that belongs to this picture; turn: how far round the lines reach back, for bodies that follow each other on one circle
-  belt?: { day: number; changed: boolean; t: number; horizon: (m: number) => number } | null; // the asteroids: years from 2000 to the start of the experiment (or to now), and years since then
+  belt?: { day: number; changed: boolean; t: number; horizon: (m: number) => number } | null; // the asteroids: years from the day of the list to the start of the experiment (or to now), and years since then
+  run?: { t: number; horizon: (m: number) => number } | null; // an experiment is running: years since it began, and how wide a hole is
   torn?: Torn | null; // the small black hole goes through Earth: which moment of it, where, and from which side
   note: { id: string; text: string; from?: string } | null; // said next to a body in place of its name, with a line from the body it is measured from
 }
@@ -136,10 +139,12 @@ export class Stage {
     import('./scene/wreck').then(({ Wreck }) => Wreck.load(this.big)).then((w) => { w.group.visible = false; this.scene.add(w.group); return w.warm(this.renderer, this.scene, this.camera).then(() => { this.wreck = w; }, (e) => { this.scene.remove(w.group); w.dispose(); throw e; }); }).catch((e) => { this.wreckAsked = false; console.warn('No torn Earth:', e); });
   }
   private beltAsked = false;
-  /** Get the asteroids: once the page stands, so that nobody waits for them. `begun`: an experiment runs already. */
-  readyBelt(begun: () => void): void {
-    if (this.beltAsked || !this.renderer.extensions.has('EXT_color_buffer_float')) return; this.beltAsked = true;
-    import('./scene/swarm').then(({ Swarm }) => { const w = new Swarm(this.renderer, this.big ? 8 : 4, !this.big ? 4 : ((navigator as { deviceMemory?: number }).deviceMemory ?? 4) >= 8 ? 96 : 32); this.scene.add(w.mesh); this.swarm = w; begun(); }).catch((e) => console.warn('No asteroids:', e));
+  /** Get the asteroids and the pieces of Saturn's ring: once the page stands, so that nobody waits for them. `begun`: they are there, and may have to begin at once because an experiment runs already. */
+  readyBelt(begun: (w: Swarm | Ringlets) => void): void {
+    if (this.beltAsked) return; this.beltAsked = true;
+    import('./scene/ringlets').then(({ Ringlets }) => { const w = new Ringlets(this.renderer, this.big ? 1 << 18 : 1 << 16); this.scene.add(w.points); this.ring = w; begun(w); }).catch((e) => console.warn('No pieces of the ring:', e));
+    if (!this.renderer.extensions.has('EXT_color_buffer_float')) return;
+    import('./scene/swarm').then(({ Swarm }) => { const save = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData, w = new Swarm(this.renderer, save ? 1 : this.big ? 8 : 4, save ? 1 : this.big ? PARTS : 4); this.scene.add(w.mesh); this.swarm = w; begun(w); }).catch((e) => console.warn('No asteroids:', e));
   }
   private focusAt: V3 = [0, 0, 0];
   private camAt: V3 = [0, 0, 0];
@@ -173,6 +178,15 @@ export class Stage {
   private screen: { id: string; x: number; y: number; r: number }[] = [];
   /** The asteroids: only in our own solar system, and only on a graphics card that can work them out. */
   swarm: Swarm | null = null;
+  /** The pieces of Saturn's ring. */
+  ring: Ringlets | null = null; private saturn: Look | null = null;
+  /** All that is worked out on the graphics chip and has to know where the heavy bodies went. */
+  /** Is something at `x`, `wide` AU to each side, in the picture or close to it? */
+  private inside(x: V3, wide: number, k: number): boolean {
+    const c = this.camera, [a, b, d] = [0, 1, 2].map((i) => (x[i] - this.camAt[i]) * k), p = new THREE.Vector3(a, d, -b).applyQuaternion(c.quaternion.clone().invert()), w = wide * k, t = Math.tan((c.fov * Math.PI) / 360) * 1.1 * Math.max(0, -p.z);
+    return p.length() < w || (p.z < 0 && Math.abs(p.x) < t * c.aspect + w && Math.abs(p.y) < t + w);
+  }
+  get dust(): (Swarm | Ringlets)[] { return [this.swarm, this.ring].filter((w) => w !== null); }
   /** The line along which a held body would fly: x, y, z in AU, seen from `from`. */
   aim: { points: Float64Array; n: number; from: string; sure: boolean } | null = null; private readonly aimed = new Trail(240, '#ffffff');
   private readonly swept: { t: number; x: number; y: number; at: V3 }[] = []; // where the hand was in the last moments
@@ -212,7 +226,7 @@ export class Stage {
     q.ms += ms; q.n++; if (q.ms < 1500) return; const mean = q.ms / q.n, least = this.big ? 0.6 : 0.5; q.ms = q.n = 0;
     const to = (share: number): void => { q.before = this.share; q.was = mean; q.late = q.calm = 0; this.share = share; this.resize(); };
     if (q.was && mean > q.was * 0.93 && this.share < q.before) { q.stop = true; q.was = 0; this.share = q.before; this.resize(); return; } // fewer points did not help: it is not the drawing that takes so long
-    if (mean > 21 && this.swarm?.mesh.visible && this.swarm.fewer()) { q.was = 0; return; } // first fewer asteroids, then a less sharp picture
+    if (mean > 21 && ((this.swarm?.mesh.visible && this.swarm.fewer()) || this.ring?.fewer())) { q.was = 0; return; } // first fewer asteroids or pieces of the ring, then a less sharp picture
     q.was = 0; if (mean > 28) { q.calm = 0; if (++q.late >= 2 && !q.stop && this.share > least) to(Math.max(least, this.share * Math.min(0.85, Math.max(0.65, 20 / mean)))); }
     else { q.late = 0; if (mean > 18 || this.share >= 1) q.calm = 0; else if (++q.calm >= 5 && !q.up) { q.up = true; to(Math.min(1, this.share * 1.25)); q.was = 0; } } // room again: once in each scene, or it would go up and down for ever
   }
@@ -459,6 +473,7 @@ export class Stage {
     this.drop(this.suns, s, (b) => isSun(b), (v) => v.dispose());
 
     // Planets and moons
+    this.saturn = null;
     for (const b of s.bodies.filter((q) => q.kind === 'planet' || q.kind === 'moon')) {
       let v = this.planets.get(b.id);
       if (!v) { v = new PlanetView(b, this.big); this.planets.set(b.id, v); this.scene.add(v.group); }
@@ -472,6 +487,7 @@ export class Stage {
       const fast = s.smears.get(b.id); if (fast) show *= Math.max(1 - smooth(0.2, 0.7, fast.part), this.riding(b, s, spot.dist));
       v.update(b, spot, r, w, show, f, b.look === 'earth' ? 1.2 : 0);
       v.order(rank.get(b.id)!);
+      if (b.id === 'saturn') { this.saturn = { pos: spot.pos, radius: r, sun: w.sun, light: w.light, show, grown, order: rank.get(b.id)! }; v.sheetOf(this.ring?.sheet ?? 1, this.ring?.left ?? 1, b, grown); }
     }
     this.drop(this.planets, s, (b) => b.kind === 'planet' || b.kind === 'moon', (v) => v.dispose());
 
@@ -489,6 +505,7 @@ export class Stage {
     }
     this.drop(this.holes, s, (b) => b.kind === 'hole', (v) => v.dispose());
     this.drawBelt(s, f, k, !!on);
+    this.ring?.update({ t: s.run?.t ?? 0, changed: !!s.run, bodies: s.bodies, years: s.years }, this.saturn, f, this.camAt, k, (x, wide) => this.inside(x, wide, k));
 
     let flash = 0;
     this.blast.leaves = s.blast?.leaves ?? null;

@@ -183,6 +183,8 @@ export interface UiModel {
   /** Today's puzzle, while the visitor plays it. */
   today: TodayModel | null;
   zone: boolean; // the zone where water stays liquid is shown
+  belt: { told: boolean } | null; // the asteroids, where there are any; told: the heading tells of them
+  dots: { text: string; /** the part of 'Where the numbers come from' */ about: string } | null; // what the fine dots in the picture are
   again: string; // the way back to how things were, or nothing
   untouched: boolean; // the solar system of today, as one finds it on arriving
   tour: { n: number; of: number; title: string; text: string; also?: { label: string; does: 'hear' | 'try' } } | null; // the guided walk, n counted from 1
@@ -252,6 +254,8 @@ export interface UiActions {
   puzzle: { open(): void; leave(): void; set(id: string, v: number): void; go(): void; back(): void; help(): void; share(): string };
   /** Show or hide the zone round the star where water stays liquid. */
   zone(on?: boolean): void;
+  /** All asteroids in one view. */
+  belt(): void;
   /** The address that opens what is on the screen now. */
   address(): string;
   /** Stand just above a planet or moon and look at its sky, true sizes. Without an id: leave it again. */

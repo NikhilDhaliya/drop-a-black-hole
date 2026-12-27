@@ -1,8 +1,10 @@
-// Makes the asteroids, a part at a time, beside the page. Sorted by how near the Sun they come: the graphics chip works on neighbours together, and those near the Sun need finer steps.
-import { byLot } from '../physics/belt.ts';
-onmessage = (e: MessageEvent<{ part: number; n: number }>): void => {
-  const { part, n } = e.data, d = byLot(part, n), near = new Float32Array(n), order = new Uint32Array(n), out = new Uint16Array(d.length);
-  for (let i = 0; i < n; i++) { near[i] = Math.exp(4.60517 * (d[6 * i] / 65535)) * (1 - d[6 * i + 1] / 65535); order[i] = i; } order.sort((a, b) => near[a] - near[b]);
-  for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) out[6 * i + k] = d[6 * order[i] + k];
-  (self as unknown as Worker).postMessage({ part, data: out }, [out.buffer]);
+// Gets the asteroids, one file at a time, and unpacks them beside the page. Everything else the page loads goes first.
+import { fileOf, unfold } from '../physics/belt.ts';
+export interface Belt { part: number; /** nothing: this file could not be had */ data?: Uint16Array; light: number; /** seconds the line took for it */ took: number }
+/** Two more tries when the line breaks off for a moment. */
+async function get(url: string): Promise<Response> { for (const wait of [3000, 12_000]) { try { const r = await fetch(url, { priority: 'low' } as RequestInit); if (r.status < 500) return r; } catch { /* no line */ } await new Promise((r) => setTimeout(r, wait)); } return fetch(url); }
+onmessage = async (e: MessageEvent<{ part: number }>): Promise<void> => {
+  const { part } = e.data, from = performance.now(), say = (b: Belt, move: Transferable[] = []): void => (self as unknown as Worker).postMessage(b, move);
+  try { const r = await get(fileOf(part)); if (!r.ok) throw new Error(`${r.status}`); const file = await r.arrayBuffer(), took = (performance.now() - from) / 1000, d = unfold(file); say({ part, ...d, took }, [d.data.buffer]); }
+  catch (x) { console.warn(`Asteroids, file ${part}:`, x); say({ part, light: 0, took: 0 }); }
 };

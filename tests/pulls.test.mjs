@@ -28,3 +28,8 @@ test('a jump by hand is a jump, a body that is gone does not pull, and after a c
   assert.ok(Math.abs(at(0.5)[0] - 5.2) < 1e-6); assert.ok(Math.abs(at(1.5)[0] - 2.5) < 1e-6); p.note(3, b.filter((q) => q.id !== 'jupiter'), horizon); assert.equal(at(3.5)[3], 0); assert.ok(at(1.5)[3] > 0);
   p.note(1.2, b, horizon); assert.equal(p.to, 3); p.cut(1.5); assert.equal(p.to, 1); b[1].pos = [4, 0, 0]; p.note(1.5, b, horizon); p.note(2, b, horizon); assert.ok(Math.abs(at(1.8)[0] - 4) < 1e-6);
 });
+test('what pulls the hardest at a place is found, also when it came at the moment the other one went; and a weight that changes in steps ends each part', () => {
+  const p = new Pulls(), b = all(), at = [5.2, 0, 0]; p.start(0, b, horizon); assert.equal(p.round([5.3, 0, 0], 0)[0][0], 'jupiter'); const small = body('small', 'hole', 1e-3, 1e-10, at), now = b.filter((q) => q.id !== 'jupiter'); p.note(0, [...now, small], horizon); // Jupiter taken away and a small hole put in its place while time stands still
+  assert.deepEqual(p.where('jupiter', 0).x, at); assert.equal(p.round(p.where('jupiter', 0).x, 0)[0][0], 'small'); assert.ok(!p.round(at, 0).some(([id]) => id === 'jupiter')); p.note(1, [...now, small], horizon); p.note(2, now, horizon); assert.ok(!p.round(at, 1).some(([id]) => id === 'small'), 'gone a moment later');
+  const q = new Pulls(), d = all().slice(0, 2); q.start(0, d, horizon); for (const [t, m] of [[1, 9e-4], [2, 8e-4], [3, 7e-4]]) { q.note(t, d, horizon); d[1].m = m; q.note(t, d, horizon); } q.note(4, d, horizon); const ends = []; for (let t = 0; t < 4;) { t = Math.min(4, q.stirred('jupiter', t, 4, 1e9, q.where('jupiter', t).mu)); ends.push(t); } assert.deepEqual(ends, [1, 2, 3, 4]);
+});

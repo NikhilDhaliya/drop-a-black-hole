@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Body, Frame, Spot } from '../types';
+import { AU_KM } from '../types';
+import { SATURN } from '../physics/saturnring';
 import { NOISE } from './noise';
 
 const loader = new THREE.TextureLoader();
@@ -58,8 +60,8 @@ varying vec2 vUv; varying vec3 vN, vP, vL;
 void main(){
   vec3 N = normalize(vN), V = normalize(-vP); float d = dot(N, uSun); float lit = smoothstep(-.06, 1., d);
   vec3 c = texture2D(uMap, vUv).rgb * uTint;
-  if (uRing > .5) { vec3 rel = vP - uCentre; float dn = dot(uSun, uRingN); float t = -dot(rel, uRingN) / (abs(dn) < 1e-4 ? 1e-4 : dn);
-    if (t > 0.) { float r = length(rel + uSun * t) / uR; lit *= 1. - .6 * smoothstep(1.24, 1.5, r) * (1. - smoothstep(2.1, 2.27, r)); } }
+  if (uRing > .01) { vec3 rel = vP - uCentre; float dn = dot(uSun, uRingN); float t = -dot(rel, uRingN) / (abs(dn) < 1e-4 ? 1e-4 : dn);
+    if (t > 0.) { float r = length(rel + uSun * t) / uR; lit *= 1. - .6 * uRing * smoothstep(1.28, 1.58, r) * (1. - smoothstep(2.28, 2.35, r)); } }
   vec3 col = c * uLight * lit * 1.5 + c * .006;
   col += uRim * pow(1. - max(dot(N, V), 0.), 3.) * uRimAmt * smoothstep(-.2, .6, d) * uLight;
   col += c * starlight(N, V) + lava(vL);
@@ -103,14 +105,16 @@ void main(){ vec3 D = normalize(vP), O = -uCentre; float along = -dot(O, D); if 
   float a = lit * step(0., h + .004) * smoothstep(.055, .035, h) * (1. - .8 * uFrost) * (1. - smoothstep(.6, 1., uScorch));
   gl_FragColor = vec4(c * a * uOpacity * uLight, a * uOpacity); }`;
 
+/** From where to where the picture of Saturn's ring reaches, in Saturn's radii: found by laying it over what Cassini measured (69,350 to 141,030 km). */
+export const RING_MAP = [1.19093, 2.42187] as const;
 const ringFrag = /* glsl */ `
-uniform sampler2D uMap; uniform float uOpacity, uR; uniform vec3 uSun, uLight, uCentre; varying vec3 vP, vL2;
-void main(){ float r = length(vL2.xz); float u = (r - 1.24) / (2.27 - 1.24); if (u < 0. || u > 1.) discard; vec4 t = texture2D(uMap, vec2(u, .5));
+uniform sampler2D uMap; uniform float uOpacity, uR, uSheet; uniform vec3 uSun, uLight, uCentre; varying vec3 vP, vL2;
+void main(){ float r = length(vL2.xz); float u = (r - ${RING_MAP[0]}) / ${(RING_MAP[1] - RING_MAP[0]).toFixed(5)}; if (u < 0. || u > 1.) discard; vec4 t = texture2D(uMap, vec2(u, .5));
   vec3 rel = vP - uCentre; float along = dot(rel, uSun); float off = length(rel - uSun * along); float sh = along < 0. ? smoothstep(uR * .96, uR * 1.04, off) : 1.;
-  gl_FragColor = vec4(t.rgb * 1.35 * uLight * (.03 + .97 * sh), t.a * uOpacity); }`;
+  gl_FragColor = vec4(t.rgb * 1.35 * uLight * (.03 + .97 * sh), t.a * uOpacity * uSheet); }`;
 
 const SPIN: Record<string, number> = { earth: 0.05, sea: 0.04, jupiter: 0.09, saturn: 0.085, mars: 0.045, venus: -0.004, mercury: 0.004, uranus: 0.07, neptune: 0.07, moon: 0 };
-const TILT: Record<string, [number, number, number]> = { saturn: [0.0855, 0.8812, -0.465], uranus: [-0.21, -0.14, 0.97], earth: [0, 0.917, -0.398], mars: [0.446, 0.893, 0.055], jupiter: [-0.015, 0.999, -0.035] };
+const TILT: Record<string, [number, number, number]> = { saturn: [0.0855, 0.8825, -0.4624], uranus: [-0.21, -0.14, 0.97], earth: [0, 0.917, -0.398], mars: [0.446, 0.893, 0.055], jupiter: [-0.015, 0.999, -0.035] };
 const TINT: Record<string, [string, number, number, number]> = {
   pluto: ['moon', 1.15, 0.95, 0.78], io: ['moon', 1.5, 1.25, 0.55], europa: ['moon', 1.5, 1.42, 1.3], ganymede: ['moon', 0.95, 0.88, 0.8], callisto: ['moon', 0.62, 0.56, 0.5], titan: ['venus', 1.05, 0.72, 0.32],
 };
@@ -126,6 +130,8 @@ export class PlanetView {
   private readonly mats: THREE.ShaderMaterial[] = [];
   private readonly ball: THREE.Mesh;
   private readonly look: string;
+  private readonly sheet = { value: 1 }; private readonly shade = { value: 0 };
+  private ring: THREE.Mesh | null = null;
 
   constructor(body: Body, big: boolean) {
     this.look = body.look ?? 'moon';
@@ -155,15 +161,16 @@ export class PlanetView {
       const ringN = new THREE.Vector3(...(tilt ?? [0, 1, 0])).normalize();
       this.ball = new THREE.Mesh(sphere, mat(plainFrag, {
         uMap: { value: tex(pic) }, uTint: { value: new THREE.Vector3(r, g, b) }, uRim: { value: new THREE.Color(body.color) }, uRimAmt: { value: airy ? 0.35 : 0 },
-        uRing: { value: this.look === 'saturn' ? 1 : 0 }, uRingN: { value: ringN },
+        uRing: this.shade, uRingN: { value: ringN },
       }));
       this.group.add(this.ball);
       if (this.look === 'saturn') {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(1.24, 2.27, 160, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-          uniforms: { ...u, uMap: { value: tex('saturn-ring') } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, fragmentShader: ringFrag,
+        const ring = new THREE.Mesh(new THREE.RingGeometry(RING_MAP[0], RING_MAP[1], 160, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+          uniforms: { ...u, uMap: { value: tex('saturn-ring') }, uSheet: this.sheet }, transparent: true, depthWrite: false, side: THREE.DoubleSide, fragmentShader: ringFrag,
           vertexShader: `varying vec3 vP, vL2; void main(){ vL2 = position; vec4 w = modelMatrix * vec4(position, 1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
         }));
         this.mats.push(ring.material as THREE.ShaderMaterial);
+        this.ring = ring;
         this.group.add(ring);
       }
     }
@@ -183,6 +190,8 @@ export class PlanetView {
     u.uLife.value = Math.max(0, 1 - 3 * Math.max(w.frost - 0.3, w.scorch, w.heat, b.molten ?? 0));
   }
 
+  /** How much of Saturn's ring is drawn as a plain sheet, and how much of it is still there to throw a shadow, 0 to 1. It keeps its width when somebody changes the globe; as a mark, `grown` times too large, it goes with the globe. */
+  sheetOf(part: number, left: number, b: Body, grown: number): void { if (!this.ring) return; const own = SATURN.km / AU_KM / b.r; this.sheet.value = part; this.shade.value += (left - this.shade.value) * 0.1; this.ring.visible = part > 0.01; this.ring.scale.setScalar(Math.max(Math.min(1, own), own / grown)); }
   order(n: number): void { this.group.traverse((o) => { o.renderOrder = n; }); }
   /** How the globe is turned now. */
   facing(): THREE.Quaternion { this.group.updateWorldMatrix(true, true); return this.ball.getWorldQuaternion(new THREE.Quaternion()); }

@@ -47,10 +47,35 @@ export class Pulls {
   private v0: V3 = [0, 0, 0];
   /** How far everything has been shifted at once up to `t`, since the experiment began. */
   shifted(t: number): V3 { const r = this.rows[this.at(t)]; return r ? [r.x[0] + r.v[0] * (t - r.t), r.x[1] + r.v[1] * (t - r.t), r.x[2] + r.v[2] * (t - r.t)] : [0, 0, 0]; }
+  /** One body at `t`: its place, speed (AU a year), pull and size; null if it is not there. At the very moment it is taken away: as it was just before. */
+  where(id: string, t: number): { x: V3; v: V3; mu: number; r: number } | null {
+    const R = this.rows, i = this.still(id, t), a = R[i], p = a ? a.ids.indexOf(id) : -1; if (p < 0) return null; const b = R[i + 1], q = b ? b.ids.indexOf(id) : -1, o = p * W, h = t - a.t, x: V3 = [0, 0, 0], v: V3 = [0, 0, 0];
+    if (b && q >= 0 && b.t > a.t && h > 0) { const s = h / (b.t - a.t); between(a, b, p, q, s, this.tmp); for (let k = 0; k < 3; k++) { x[k] = this.tmp[k]; v[k] = a.d[o + 3 + k] * (1 - s) + b.d[q * W + 3 + k] * s; } } else for (let k = 0; k < 3; k++) { v[k] = a.d[o + 3 + k]; x[k] = a.d[o + k] + v[k] * h; }
+    return { x, v, mu: a.d[o + 6], r: a.d[o + 7] };
+  }
+  /** The last moment that is known at which this body is still there, from `t` on; Infinity if it is there to the end. */
+  last(id: string, t: number): number { const R = this.rows; for (let i = this.at(t); i < R.length; i++) if (!R[i].ids.includes(id)) return i ? R[i - 1].t : -Infinity; return Infinity; }
+  /** What pulls at the surroundings of `id` between two moments: for each other body its pull over the cube of the least distance, 1/yr^2. */
+  tides(id: string, ta: number, tb: number): Map<string, number> { const out = new Map<string, number>(), R = this.rows; for (let i = this.still(id, ta); i < R.length && (R[i].t < tb || R[i].t === ta); i++) this.tide(id, i, out); return out; }
+  private tide(id: string, i: number, out: Map<string, number>): number {
+    const a = this.rows[i], b = this.rows[i + 1], p = a.ids.indexOf(id) * W; let all = 0; if (p < 0) return 0; const q = b && b.t > a.t ? b.ids.indexOf(id) * W : -1;
+    a.ids.forEach((other, j) => { const o = j * W, n = q < 0 ? -1 : b.ids.indexOf(other) * W; if (o === p) return; let xx = 0, xw = 0, ww = 0; // the way from one row to the next is taken as a straight line
+      for (let k = 0; k < 3; k++) { const x = a.d[o + k] - a.d[p + k], w = n < 0 ? 0 : b.d[n + k] - b.d[q + k] - x; xx += x * x; xw += x * w; ww += w * w; } const s = ww > 0 ? Math.min(1, Math.max(0, -xw / ww)) : 0, d = Math.sqrt(Math.max(1e-24, xx + s * (2 * xw + s * ww))), g = a.d[o + 6] / d ** 3; all += g; if (g > (out.get(other) ?? 0)) out.set(other, g); });
+    return all;
+  }
+  /** What pulls at the surroundings of the place `x` at `t`, the hardest first: its pull over the cube of the distance (`least` AU at least), 1/yr^2. Only what is still there a moment later. */
+  round(x: V3, t: number, least = 1e-9): [string, number][] { const a = this.rows[this.at(t)]; return a.ids.map((id, j): [string, number] => { const o = j * W; return [id, a.d[o + 6] / Math.max(least, Math.hypot(...x.map((c, k) => a.d[o + k] + a.d[o + 3 + k] * (t - a.t) - c))) ** 3]; }).filter(([id]) => this.last(id, t) > t).sort((p, q) => q[1] - p[1]); }
+  /** The first moment from `ta` to `tb` at which all others together pull harder at the surroundings of `id` than `least` (1/yr^2), or at which its own pull is no longer `mu`; Infinity if there is none. */
+  stirred(id: string, ta: number, tb: number, least: number, mu = 0): number {
+    const R = this.rows, none = new Map<string, number>(); for (let i = this.at(ta); i < R.length && (R[i].t < tb || R[i].t === ta); i++) { const p = R[i].ids.indexOf(id); if (p < 0 || (mu && Math.abs(R[i].d[p * W + 6] / mu - 1) > 1e-3) || this.tide(id, i, none) > least) return Math.max(ta, R[i].t); } return Infinity;
+  }
   /** The next moment after `t` at which something jumps, or Infinity. */
   jump(t: number): number { const R = this.rows; for (let i = this.at(t) + 1; i < R.length - 1; i++) if (R[i].t === R[i + 1].t) return R[i].t; return Infinity; }
   /** The row at `t` or the last before it. */
   private at(t: number): number { let lo = 0, hi = this.rows.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.rows[m].t <= t) lo = m; else hi = m - 1; } return lo; }
+
+  /** The same, but the one before it if this body is taken away at that very moment. */
+  private still(id: string, t: number): number { const R = this.rows, i = this.at(t); return i > 0 && R[i].t === t && R[i - 1].t === t && !R[i].ids.includes(id) ? i - 1 : i; }
 
   /** The bodies that matter most between two moments for something that lies `ring` AU from `o`: heavy ones, near ones. */
   chief(ta: number, tb: number, o: (t: number) => V3, ring: readonly [number, number], n: number, least: number): string[] {
@@ -73,13 +98,13 @@ export class Pulls {
   private readonly nodes = new Float64Array(4 * 7 * 8);
   /** For the graphics chip: one curve for each body from `ta` to at most `tb`, c0 + s (c1 + s (c2 + s c3)), s from 0 to 1, four times four numbers; the fourth of c0 is the pull.
    *  Shorter if one curve does not find the way to `tol` AU for something as heavy as the Sun, up to 0.01 AU for what is light, or if something jumps. Gives back where it ends.
-   *  Only the first `strict` bodies can shorten it, and planets not below `lazy` years: when time runs that fast, a planet's place within its turn no longer shows. */
-  curves(ta: number, tb: number, ids: readonly string[], o: (t: number) => V3, out: Float32Array, strict = ids.length, lazy = 0, tol = 3e-4, least = 0.004): number {
+   *  (never more than `most`). Only the first `strict` bodies can shorten it, and planets not below `lazy` years: when time runs that fast, a planet's place within its turn no longer shows. */
+  curves(ta: number, tb: number, ids: readonly string[], o: (t: number) => V3, out: Float32Array, strict = ids.length, lazy = 0, tol = 3e-4, least = 0.004, most = 0.01): number {
     const N = this.nodes, m = ids.length; let end = Math.min(tb, this.jump(ta)); if (end <= ta) end = tb;
     for (;;) {
       this.fill(ta, end, 6, ids, o, N); let worst = 0; // moments 0, 1/6 ... 1: through those at 0, 1/3, 2/3 and 1, checked at the others
       for (let j = 0; j < m; j++) {
-        let off = 0; const at = (k: number, x: number): number => N[(k * m + j) * 4 + x], near = Math.max(tol, Math.min(0.01, (tol * GM) / Math.max(1e-9, at(0, 3)))) * Math.max(1, Math.hypot(at(3, 0), at(3, 1), at(3, 2)) / 5); out[16 * j + 3] = at(0, 3); if (at(0, 3) !== at(6, 3)) off = Math.max(off, Math.abs(at(0, 3) - at(6, 3)) > 0.002 * at(0, 3) ? 2 : 0);
+        let off = 0; const at = (k: number, x: number): number => N[(k * m + j) * 4 + x], near = Math.max(tol, Math.min(most, (tol * GM) / Math.max(1e-9, at(0, 3)))) * Math.max(1, Math.hypot(at(3, 0), at(3, 1), at(3, 2)) / 5); out[16 * j + 3] = at(0, 3); if (at(0, 3) !== at(6, 3)) off = Math.max(off, Math.abs(at(0, 3) - at(6, 3)) > 0.002 * at(0, 3) ? 2 : 0);
         for (let x = 0; x < 3; x++) {
           const a = at(0, x), b = at(2, x), c = at(4, x), d = at(6, x), c1 = -5.5 * a + 9 * b - 4.5 * c + d, c2 = 9 * a - 22.5 * b + 18 * c - 4.5 * d, c3 = -4.5 * a + 13.5 * b - 13.5 * c + 4.5 * d;
           out[16 * j + x] = a; out[16 * j + 4 + x] = c1; out[16 * j + 8 + x] = c2; out[16 * j + 12 + x] = c3; for (const k of [1, 3, 5]) { const s = k / 6; off = Math.max(off, Math.abs(a + s * (c1 + s * (c2 + s * c3)) - at(k, x)) / near); }

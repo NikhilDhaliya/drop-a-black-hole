@@ -1,4 +1,4 @@
-import { since2000 } from './physics/belt';
+import { LIST, sinceList } from './physics/belt';
 import { KMS, lapOf, thrown, wayOf } from './physics/throw';
 import './style.css';
 import type { Vector3 } from 'three';
@@ -97,6 +97,7 @@ const sim = {
   touched: new Set<string>(), // bodies the visitor has changed or moved by hand since the start
   zone: false, // show where water stays liquid
   zoneWant: 0, // how far back the camera stands for it: only moved when the ring has outgrown the picture
+  belt: false, // the asteroids were asked for: the heading tells what they are
   follow: '', // the camera keeps this visitor and the star in one view
   guest: null as { id: string; min: number; first: number; year: number; said: boolean; lost?: string[] } | null, // somebody passes by: what is left afterwards
   gone: [] as string[], // planets the star has taken, in life mode
@@ -111,7 +112,7 @@ sim.widest = widestOf(sim.track);
 
 const ui = makeUi(document.getElementById('ui')!, {
   setAge, setMass, select, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p) => forecast(sim.world, p), watchEnd,
-  puzzle: { open: () => void today.open(), leave: () => { const set = today.model()?.state === 'set'; today.leave(); if (set) reset(); }, set: (id, v) => today.set(id, v), go: () => today.go(), back: () => today.back(), help: () => today.help(), share: () => today.share() }, place, letGo, go, standOn, address, openShow, closeShow, film: (id) => void playFilm(id), starEnd, setShow: (p) => void host.set(p), seekShow: (at) => host.seek(at), hearShow: () => host.hear(), tour, zone, goal,
+  puzzle: { open: () => void today.open(), leave: () => { const set = today.model()?.state === 'set'; today.leave(); if (set) reset(); }, set: (id, v) => today.set(id, v), go: () => today.go(), back: () => today.back(), help: () => today.help(), share: () => today.share() }, place, letGo, go, standOn, address, openShow, closeShow, film: (id) => void playFilm(id), starEnd, setShow: (p) => void host.set(p), seekShow: (at) => host.seek(at), hearShow: () => host.hear(), tour, zone, belt, goal,
   undo, setPlaying: (on) => { sim.playing = on; }, rewind: (at) => { if (!sim.disturbed) return; if (!tape.past) ownRate = sim.rate; tape.seek(at, sim.world); },
   setRate: (r) => { sim.show = false; sim.rate = sim.disturbed ? Math.min(r, LIVE_MAX) : r; },
 });
@@ -206,7 +207,7 @@ function begin(title: string, own = false): void {
     const s = mainStar(sim.world); // remember how it was, relative to the star
     sim.old = s ? { star: { ...s }, bodies: sim.world.bodies.filter((b) => b.kind === 'planet').map((b) => ({ ...b, pos: less(b.pos, s.pos), vel: less(b.vel, s.vel) })) } : null;
     if (sim.rate > 1) sim.rate = CALM;
-    sim.mixed = false; sim.near = ''; tape.start(); stage.swarm?.begin(beltNow(), sim.world.frame);
+    sim.mixed = false; sim.near = ''; tape.start(); for (const w of stage.dust) w.begin(beltNow(), sim.world.frame);
   } else { if (tape.past) cut(); tape.touch(title === OWN ? '' : title.replace(/^Moving /, 'You move ').replace(/^Changing /, 'You change ').replace(/^Another strength.*/, 'You change gravity').replace(/^(The Sun|A star).*/, 'You change the star')); }
   if (!own) sim.mixed = true; if (sim.twin) { sim.twin = null; sim.log.push({ when: span(sim.since), text: 'The second run ends here: it does not have what you change now.' }); }
   sim.own = own; sim.mode = 'live'; sim.disturbed = true; sim.title = title; sim.playing = true; sim.show = false;
@@ -248,6 +249,7 @@ function setBody(id: string, c: { m?: number; r?: number }): void {
     if (isSun(b) && real.T) b.T = real.T * Math.sqrt(real.r / b.r); // its fire gives as much light as before, through a larger or smaller surface
   }
 }
+const count = (n: number): string => n.toLocaleString('en-US'), dayOf = (day: string): string => new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const many = (x: number, of: string): string => { const n = plain(x); return `${n} ${of}${n === '1' ? '' : 's'}`; };
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 const name = (id: string): string => (sim.world.body(id)?.name ?? sim.world.known.get(id)?.name ?? '').replace(/^The /, 'the ');
@@ -325,6 +327,7 @@ function openBodies(text: string): void {
   begin(OWN, w); sim.mixed = true; sim.title = OWN; sim.byHand = true; sim.did = null; if (own?.T && lives() && Math.abs(own.T / s.T - 1) < 1e-3) own.T = sim.freeze?.T ?? own.T;
   sim.world = newWorld(all); sim.world.gravity = sim.gravity; sim.real.clear(); for (const b of start) sim.real.set(b.id, { m: b.m, r: b.r, T: b.T }); for (const b of all) if (!sim.real.has(b.id)) sim.real.set(b.id, { m: b.m, r: b.r, T: b.T });
   sim.log = [{ when: '', text: 'Somebody built this by hand and sent you the link. From here on, gravity decides.' }]; sim.rate = CALM;
+  ringNew();
   const c = mainStar(sim.world), dist = c ? all.filter((b) => b !== c && b.kind !== 'moon').map((b) => ({ d: apart(b.pos, c.pos), own: !start.some((q) => q.id === b.id) })).sort((a, b) => a.d - b.d) : [];
   if (c) { // everything that was added must be in the picture, and of the rest what still can be told apart
     const wide = dist.reduce((s, q) => (q.own || q.d < 30 * dist[0].d ? Math.max(s, q.d) : s), 0); sim.selected = c.id; sim.zoomed = true; stage.look(c.id, Math.max(c.r * 6, fit(wide * 2.7, 1.5))); stage.tilt(0.6); if (wide) sim.rate = Math.min(LIVE_MAX, Math.max(CALM, Math.sqrt(wide ** 3 / (sim.gravity * c.m)) / 30));
@@ -338,7 +341,7 @@ function run(id: string, params: Params = {}): void {
   const before = mainStar(sim.world);
   begin(x.title); sim.did = { id, set: params }; tear.clear(); if (id === 'hole-earth') stage.readyWreck();
   x.apply(sim.world, params, { track: sim.track, age: sim.age });
-  sim.gravity = sim.world.gravity; sim.rate = x.pace?.(params) ?? x.rate;
+  sim.gravity = sim.world.gravity; sim.rate = x.pace?.(params) ?? x.rate; if (!has('saturn')) ringNew();
   if (id === 'three-body') { sim.old = null; for (const b of start) if (!has(b.id)) sim.taken.add(b.id); sim.twin = new Twin(sim.world, 'sun-c', Math.max(params.start === 'rest' ? 1000 : 1, Number(params.moved ?? 1000)), AU_KM); sim.mixed = true; }
   if (id === 'sun-gone' && before) sim.ghost = { ...before, pos: [...before.pos], vel: [...before.vel], name: `${before.name}, already gone` };
   sim.log = [{ when: '', text: home() ? x.line : id === 'sun-gone' ? 'Gravity travels at the speed of light: the near ones notice first, the far ones later.' : inPlace(x.line) }];
@@ -445,6 +448,19 @@ function zone(on = !sim.zone): void {
   sim.zone = on; if (!on) return; const q = zoneNow(); const s = mainStar(sim.world); if (!q || !s) return;
   const all = zoneFit(q.z); sim.zoneWant = all; if (stage.focus !== s.id || stage.want < all * 0.5 || stage.want > all * 3.5) { sim.selected = s.id; sim.zoomed = s.id !== 'sun' || sim.disturbed; stage.look(s.id, all); stage.tilt(0.72); }
 }
+/** The asteroids, all of them in one view. */
+function belt(): void { const s = mainStar(sim.world); sim.story = null; sim.follow = ''; if (s) sim.selected = s.id; stage.look(s ? s.id : '', upright() ? 13 : 8.5); stage.tilt(0.8); sim.zoomed = sim.belt = true; }
+/** The asteroids, or null where there are none: they are drawn in our own solar system of today, and while something is being tried out there. */
+function rocks(): { shown: number; seen: boolean; told: boolean } | null {
+  const w = stage.swarm; if (!w?.count || !home() || stage.far || stage.stand || host.show || Math.abs(sim.mass - 1) >= 0.01 || !(sim.disturbed || sim.mode === 'live')) return null;
+  const seen = w.mesh.visible; return { shown: w.count, seen, told: seen && sim.belt && !sim.disturbed };
+}
+/** What the fine dots in the picture are, for the quiet line above the ruler. */
+function dots(): UiModel['dots'] {
+  const r = rocks(), ring = stage.ring; if (stage.stand || host.show) return null;
+  if (ring?.points.visible) return { text: `Each dot ${ring.left > 0.99 ? 'in the ring' : 'of the ring'} stands for countless pieces of ice`, about: 'saturnring' };
+  return r?.seen && !r.told ? { text: `The fine dots are real asteroids: ${count(r.shown)} of the ${count(LIST.known)} known`, about: 'asteroids' } : null;
+}
 /** Which worlds the zone holds. */
 function zoneSays(): string {
   const q = zoneNow(); if (!q) return sim.zone && !stage.far && !stage.stand ? mainStar(sim.world)?.kind === 'neutron' ? ' No life zone is worked out for a dead star like this.' : ' Water could stay liquid nowhere here.' : '';
@@ -463,6 +479,7 @@ function tour(stop?: number): void {
 /** Travel to another place. Only that place exists then. */
 const wideAt = (p: Place): number => fit(p.frame, p.id === 'cygnus-x1' ? 2.1 : 1.35);
 function go(id: string): void {
+  sim.belt = false;
   if (id === GALAXY.id) { closeShow(); if (sim.disturbed || (home() && (sim.mass !== 1 || Math.abs(sim.age - SUN_AGE) > 1e6))) reset(); // out there the Sun is the Sun of today
     sim.zoomed = true; sim.follow = ''; return stage.leave(); }
   const p = PLACES.find((q) => q.id === id); if (!p) return; sim.goal = null;
@@ -483,7 +500,7 @@ function stateNow(): StarState {
   const b = mainStar(sim.world) ?? sim.world.bodies[0]; const s = stateOf(b); return b.kind === 'hole' ? { ...s, phase: 'hole', L: 0, T: 0 } : s;
 }
 function select(id: string): void {
-  sim.story = null; sim.follow = '';
+  sim.story = null; sim.follow = ''; sim.belt = false;
   if (id === 'all') return selectAll();
   if (!has(id)) return;
   const same = sim.selected === id && stage.focus === id; sim.selected = id; sim.zoomed = false; sim.wideAt = 0; stage.look(id, same ? undefined : frameFor(id));
@@ -533,7 +550,7 @@ async function openAddress(hash: string): Promise<void> {
 }
 /** The Sun and all its planets in one view. */
 function selectAll(): void {
-  const s = mainStar(sim.world); if (!s) return; sim.story = null; sim.follow = ''; const on = isSun(s) || s.kind === 'hole';
+  const s = mainStar(sim.world); if (!s) return; sim.story = null; sim.follow = ''; sim.belt = false; const on = isSun(s) || s.kind === 'hole';
   if (on) sim.selected = s.id; stage.look(on ? s.id : '', sim.here.frame); stage.tilt(0.5); sim.zoomed = true; // with no star left, look at where it was
 }
 /** A good distance to see a body from. */
@@ -645,12 +662,13 @@ function tick(dt: number): void {
     const p = sim.pin && sim.world.body(sim.pin.id); const c = p && about(p); let steps = 1;
     if (p && c && !circles(p)) { const fall = Math.sqrt(apart(p.pos, c.pos) ** 3 / (GM * sim.gravity * (p.m + c.m))); r = Math.min(r, (fall * 0.06 * 24) / Math.max(dt, 0.004)); steps = Math.min(24, Math.ceil((r * dt) / (fall * 0.06))); }
     const years = r * dt; hold();
-    if (sim.disturbed) stage.swarm?.note(sim.world.t, sim.world.bodies, horizonOf, sim.gravity, sim.world.frame); // what was put there or changed since the last picture
-    if (sim.disturbed) sim.world.watch = { every: Math.max(years / 6, Math.min(years, 0.004)), call: (b) => { stage.history.add(b); watchLeft++; sim.twin?.note(sim.world.t, b); stage.swarm?.note(sim.world.t, b, horizonOf, sim.gravity, sim.world.frame); } };
+    if (sim.disturbed) noteDust(sim.world.bodies); // what was put there or changed since the last picture
+    const often = Math.max(years / 6, Math.min(years, 0.004)); let told = sim.world.t;
+    if (sim.disturbed) sim.world.watch = { every: stage.ring?.near ? years / 60 : often, call: (b) => { noteDust(b); if (sim.world.t - told < often) return; told = sim.world.t; stage.history.add(b); watchLeft++; sim.twin?.note(told, b); } }; // the ring wants small steps, the paths do not
     else sim.world.watch = null;
     watchLeft = 0; for (let i = 0; i < steps && years > 0; i++) { moved += sim.world.advance(years / steps, (big ? 8 : 10) / steps); hold(); }
     if (sim.twin) { sim.twin.note(sim.world.t, sim.world.bodies); sim.twin.run(big ? 5 : 6); }
-    if (sim.disturbed) { if (!watchLeft) stage.history.add(sim.world.bodies); sim.since += moved; stage.swarm?.note(sim.world.t, sim.world.bodies, horizonOf, sim.gravity, sim.world.frame); }
+    if (sim.disturbed) { if (!watchLeft) stage.history.add(sim.world.bodies); sim.since += moved; noteDust(sim.world.bodies); }
     else { sim.stayed += moved; if (lives()) { sim.age += moved; const s = sun(); if (s) dress(s, sim.track.at(sim.age)); } }
     if (sim.ghost) for (let i = 0; i < 3; i++) sim.ghost.pos[i] += sim.ghost.vel[i] * moved;
     if (dt > 0) sim.rateNow = moved < years * 0.9 ? moved / dt : sim.wait > 0 ? sim.rate : r;
@@ -699,11 +717,15 @@ function tick(dt: number): void {
   const blast: { b: Blast; at: V3; leaves: Death['leaves'] } | null = lives() && !sim.disturbed && after > 0 && after < 90_000 && s ? { leaves: d.leaves, b: { how: d.how, since: after, speed: ((gasAt(d, after).r - d.before.R * SUN_R) / after) * 4.740470446, ejected: d.ejected, from: d.before.R * SUN_R }, at: s.pos } : null;
   // Until the light has broken through everywhere, the star still looks as it did: light needs this long to cross half of it.
   const skin = !!blast && (d.how === 'supernova' || d.how === 'failed') && after * YEAR_S < 1.5 * d.before.R * SUN_R * 499.005; if (skin) { blast!.b.skin = true; const was = sim.track.at(d.age - 1e-3); states.set('sun', was); bodies = bodies.map((b) => (b.id === 'sun' ? { ...b, kind: 'star', r: was.R * SUN_R, T: was.T } : b)); }
-  stage.draw({ bodies, states, blast, debris: sim.disturbed ? sim.world.debris : null, torn, lines: sim.disturbed ? 'paths' : 'orbits', blur: sim.mode === 'life' ? 0.85 : Math.min(1, sim.rate / 6), smears: smears.now, gravity: sim.gravity, years: moved, old: sim.disturbed && sim.old && place0 ? { ...sim.old, at: place0 } : null, anchor: sim.ghost ? sim.ghost.pos : null, note: noteNow(), belt: home() && Math.abs(sim.mass - 1) < 0.01 && (sim.disturbed || sim.mode === 'live') ? { day: beltDay(), changed: sim.disturbed, t: sim.world.t, horizon: horizonOf } : null, twin: sim.twin && { run: sim.twin, at: sim.twin.index(sim.world.t), turn: sim.did?.set.start === 'triangle' ? 2.05 : undefined }, zone: zoneNow(), turn: sim.playing ? Math.min(0.12, 0.015 + (sim.rateNow / 0.07) * 6.28) : 0 }, dt);
+  stage.draw({ bodies, states, blast, debris: sim.disturbed ? sim.world.debris : null, torn, lines: sim.disturbed ? 'paths' : 'orbits', blur: sim.mode === 'life' ? 0.85 : Math.min(1, sim.rate / 6), smears: smears.now, gravity: sim.gravity, years: moved, old: sim.disturbed && sim.old && place0 ? { ...sim.old, at: place0 } : null, anchor: sim.ghost ? sim.ghost.pos : null, note: noteNow(), belt: home() && Math.abs(sim.mass - 1) < 0.01 && (sim.disturbed || sim.mode === 'live') ? { day: beltDay(), changed: sim.disturbed, t: sim.world.t, horizon: horizonOf } : null, run: sim.disturbed ? { t: sim.world.t, horizon: horizonOf } : null, twin: sim.twin && { run: sim.twin, at: sim.twin.index(sim.world.t), turn: sim.did?.set.start === 'triangle' ? 2.05 : undefined }, zone: zoneNow(), turn: sim.playing ? Math.min(0.12, 0.015 + (sim.rateNow / 0.07) * 6.28) : 0 }, dt);
 }
-/** Years from 2000 to now, or to the beginning of the experiment: that is what decides where the asteroids are. */
-const beltDay = (): number => since2000(sim.came) + sim.stayed;
+/** Years from the day of the list to now, or to the beginning of the experiment: that is what decides where the asteroids are. */
+const beltDay = (): number => sinceList(sim.came) + sim.stayed;
 const horizonOf = (m: number): number => sim.world.horizon(m);
+/** Where the heavy bodies are now: for all that is worked out on the graphics chip. */
+const noteDust = (bodies: readonly Body[]): void => { for (const w of stage.dust) w.note(sim.world.t, bodies, horizonOf, sim.gravity, sim.world.frame); };
+/** What is there now was never otherwise: the ring does not begin with the Saturn of before. */
+const ringNew = (): void => stage.ring?.begin(beltNow(), sim.world.frame);
 const beltNow = () => ({ t: sim.world.t, day: beltDay(), changed: true, bodies: sim.world.bodies, gravity: sim.gravity, horizon: horizonOf, light: 1, show: 1 });
 /** The experiment's own camera: who matters now, and where to stand so that all of them are in the free part of the picture. */
 function film(dt: number): void {
@@ -770,7 +792,7 @@ function rewindTo(film: number): void {
   let n = 0; do replay(0); while (++n < 60 && tape.past && !tape.there(sim.world.t)); sim.playing = playing;
 }
 /** Something is changed at a moment that was on the film: from here on it goes another way. */
-function cut(): void { sim.mixed = tape.now?.rest.mixed ?? sim.mixed; tape.cut(sim.world.t); stage.swarm?.cut(sim.world.t); sim.log = tape.logAt(sim.since); sim.seenEvents = sim.world.events.length; ui.say('From here on it goes another way.'); }
+function cut(): void { sim.mixed = tape.now?.rest.mixed ?? sim.mixed; tape.cut(sim.world.t); for (const w of stage.dust) w.cut(sim.world.t); sim.log = tape.logAt(sim.since); sim.seenEvents = sim.world.events.length; ui.say('From here on it goes another way.'); }
 /** An event in two or three words, and how much it matters where there is room for only one. */
 function markOf(e: WorldEvent): { mark: string; weight: number } {
   const k = sim.world.known.get(e.id), h = sim.world.known.get(e.by ?? ''), who = k?.name ?? '', pair = e.kind !== 'escaped' && sim.world.events.some((o) => o !== e && o.t === e.t && o.id === e.by && o.by === e.id);
@@ -848,6 +870,7 @@ const portrait = (): Body | undefined => {
   const p = b.kind === 'moon' && b.parent === stage.focus ? sim.world.body(b.parent) : undefined; return p && stage.want < 7 * apart(b.pos, p.pos) ? b : undefined; // a moon and its planet in one picture
 };
 function headline(title: string): { title: string; clock: string; now: string } {
+  const all = rocks(); if (all?.told) return { title: 'Asteroids', clock: `${count(LIST.known)} were known on ${dayOf(LIST.day)}`, now: `Each fine dot is one, on its measured orbit. ${count(all.shown)} are drawn, far too large. In truth large ones are about 3 million km apart.${zoneSays()}` };
   const t = told(), more = zoneSays(), b = sim.disturbed ? undefined : portrait(), c = b && about(b); let now = t.now;
   if (b && c) { const f = (l: string): string | undefined => facts.find((q) => q.label === l)?.value, turn = f(b.kind === 'moon' ? 'One turn takes' : 'Its year'), T = f('Average temperature'); const d = apart(b.pos, c.pos), km = d * AU_KM; now = `${km < 1e7 ? far(d) : km < 1e9 ? `${plain(km / 1e6, 3)} million km` : `${plain(km / 1e9, 3)} billion km`} from ${name(c.id)}.${turn ? ` One trip round ${name(c.id)} takes ${turn}.` : ''}${T ? ` ${T} on average.` : ''}`; }
   return { title: b ? (stage.focus === b.id ? b.name : `${sim.world.body(stage.focus)!.name} and ${name(b.id)}`) : sim.disturbed && sim.title && !stage.stand && !stage.far ? sim.title : title, clock: b && lives() ? `${title} is ${t.clock}` : t.clock, now: (more && now && !/[.!?]$/.test(now) ? `${now}.${more}` : now + more).trim() };
@@ -876,7 +899,7 @@ function model(now: number): UiModel {
     today: host.show ? null : today.model(),
     untouched: !sim.goal && !today.on && home() && !sim.disturbed && !stage.far && !stage.stand && !host.show && sim.mass === 1 && Math.abs(sim.age - SUN_AGE) < 1e6, goal: sim.goal && { ...rulesOf(GOALS[sim.goal.n]), say: sim.goal.say, state: sim.goal.state, why: sim.goal.why, next: GOALS[(sim.goal.n + 1) % GOALS.length].id }, goals: GOALS.map((g) => ({ id: g.id, title: g.title, done: wasDone(g.id) })), tour: sim.tour < 0 ? null : { n: sim.tour + 1, of: TOUR.length, title: TOUR[sim.tour].title, text: TOUR[sim.tour].text, also: TOUR[sim.tour].also },
     show: host.model(), shows: SHOWS, place: stage.far ? 'The Milky Way' : sim.here.name, out: stage.far, placeId: sim.here.id, places: WAYS, life: lives(), middle: middle(), star: over, did: sim.did, standing: stage.stand?.id, track: sim.track, age: sim.age, state: s,
-    zone: sim.zone, ...headline(over), ...(standing ? { now: skyOf(standing) } : {}), playing: sim.playing, rate: sim.rate, rateMax: sim.disturbed || !lives() ? LIVE_MAX : 1e8, rateNow: sim.rateNow, disturbed: sim.disturbed,
+    zone: sim.zone, belt: rocks(), dots: dots(), ...headline(over), ...(standing ? { now: skyOf(standing) } : {}), playing: sim.playing, rate: sim.rate, rateMax: sim.disturbed || !lives() ? LIVE_MAX : 1e8, rateNow: sim.rateNow, disturbed: sim.disturbed,
     where: me && c && me !== mainStar(sim.world) ? { au: apart(me.pos, c.pos), of: name(c.id), moon: me.kind === 'moon' && c.id === me.parent, holds, held: sim.pin?.id === me.id } : null,
     holeRadius: me?.kind === 'hole' ? me.r * AU_KM * 1000 : null, bodies: rows, selected: sim.selected, facts, log: sim.log, mass: sim.disturbed && !sim.own ? sun()?.m ?? 0 : sim.mass, gravity: sim.gravity, own: sim.own, perPixel: stage.stand ? 0 : stage.perPixel,
     mult: sim.disturbed && me && sim.real.has(me.id) ? { m: me.id === 'sun' && sim.own && isSun(me) ? sim.mass / sim.base : me.m / sim.real.get(me.id)!.m, r: me.r / sim.real.get(me.id)!.r } : { m: 1, r: 1 },
@@ -887,7 +910,7 @@ let last = performance.now();
 function loop(now: number): void {
   stage.keepUp(now - last, whereNow()); const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const event = movie.film && 'show' in movie.film.of ? movie.film : null; if (event) { movie.step(dt, sim.playing); if (movie.film === event) guide(event); }
-  if (home() && !host.run && !movie.film && now > 2500 && !(import.meta.env.DEV && new URLSearchParams(location.search).has('nobelt'))) stage.readyBelt(() => { if (sim.disturbed) stage.swarm!.begin(beltNow(), sim.world.frame); });
+  if (home() && !host.run && !movie.film && now > 2500 && !(import.meta.env.DEV && new URLSearchParams(location.search).has('nobelt'))) stage.readyBelt((w) => { if (sim.disturbed) w.begin(beltNow(), sim.world.frame); });
   if (event && !host.run && !movie.held) endFilm(); // the event could not go on
   if (host.run) host.tick(dt, !movie.film && sim.playing && !ui.holding()); else tick(dt);
   const m = model(now); ui.update(m); cinema.update(movie.film ? (host.run ? host.clock : movie.film.corner(moment(movie.film, movie.t), movie.t, stage.dist)) : '', sim.playing, movie.film ? dark(movie.film, movie.t) : 0);
@@ -918,7 +941,7 @@ setInterval(() => {
 addEventListener('popstate', () => { restoring = true; endFilm(); sim.tour = -1; walked = false; void restore(); });
 
 // For tests, pictures and agents.
-const lab = { sim, stage, ui, setAge, setMass, select, selectAll, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p: Part) => forecast(sim.world, p), watchEnd, place, letGo, go, standOn, address, openAddress, tour, zone, goal, today, undo, places: WAYS, shows: SHOWS, host, openShow, closeShow, angleOf, model, tape, movie, playFilm, endFilm, rewind, HOUR, REAL_STARS };
+const lab = { sim, stage, ui, setAge, setMass, select, selectAll, run, reset, setGravity, setBody, setHole, addBody, takeAway, forecast: (p: Part) => forecast(sim.world, p), watchEnd, place, letGo, go, standOn, address, openAddress, tour, zone, goal, today, undo, places: WAYS, shows: SHOWS, host, openShow, closeShow, angleOf, model, tape, ringNew, movie, playFilm, endFilm, rewind, HOUR, REAL_STARS };
 export type Lab = typeof lab;
 Object.assign(window, { lab });
 if (location.hash.length > 1) void restore(); // only now: the tour needs all of the above
