@@ -12,6 +12,7 @@ The hole's code is written from the equations; no code was copied.
 ## Equations and values
 - Light around a hole without spin: u'' = -u + 1.5 u^2 (u = horizon radius / r). Angles between two distances: Carlson's R_F, [DLMF 19.29](https://dlmf.nist.gov/19.29) and [19.36](https://dlmf.nist.gov/19.36).
 - Shadow for a camera hanging still at r: sin a = 2.598 sqrt(1 - 1/r) / r (Synge 1966).
+- Light around a hole that spins (`src/physics/kerr.ts`; the experiments use it with spin 0): the paths keep their energy, their turning round the axis and Carter's constant, written so that nothing blows up over the poles. The last circle of the gas: Bardeen, Press and Teukolsky 1972, [ApJ 178, 347](https://ui.adsabs.harvard.edu/abs/1972ApJ...178..347B/abstract). How hot the gas is at each distance: Page and Thorne 1974, equation 12. The most that falling gas can spin a hole up to, 0.998: Thorne 1974. `tests/kerr.test.mjs` holds it against these numbers, against the formulas without spin, and against a second, plain integrator.
 - Strong bending near the edge: Darwin 1959; Bozza 2002, [gr-qc/0208075](https://arxiv.org/abs/gr-qc/0208075).
 - Using small tables instead of stepping per pixel is an idea also used by E. Bruneton 2020, [arXiv:2010.08735](https://arxiv.org/abs/2010.08735). The tables here are different and no code was taken.
 - Disc: circular orbits from 3 horizon radii outward; shift = sqrt(1 - 1.5/r) / (1 - W b) / sqrt(1 - 1/r_camera), W = sqrt(0.5 / r^3), b = the light's turning round the disc's axis. Temperature against distance: Shakura and Sunyaev 1973.
